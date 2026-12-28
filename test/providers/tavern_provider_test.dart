@@ -149,10 +149,8 @@ void main() {
     final start = provider
         .playTrack(provider.tracks.single)
         .then((_) => returned = true);
-    await Future.any([
-      start,
-      Future<void>.delayed(const Duration(milliseconds: 100)),
-    ]);
+    // Playback stays pending here, so only the metadata writes are awaited.
+    await waitUntil(() => returned);
     final startedBeforeEnd = returned;
     final saved = await tracks.getTrackById(provider.tracks.single.id!);
     playback.playingUntilStopped!.complete();
