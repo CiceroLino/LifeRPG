@@ -30,7 +30,9 @@ class SkillLinearItem extends StatelessWidget {
             ),
             child: Center(
               child: Text(
-                skill.name.isNotEmpty ? skill.name[0].toUpperCase() : 'S',
+                skill.name.isNotEmpty
+                    ? skill.name.characters.first.toUpperCase()
+                    : 'S',
                 style: const TextStyle(
                   fontSize: 32,
                   fontWeight: FontWeight.w700,

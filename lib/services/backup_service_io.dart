@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 
 import '../data/database/database_helper.dart';
 import 'backup_document.dart';
+import 'share_outcome.dart';
 
 class BackupService {
   final DatabaseHelper _dbHelper = DatabaseHelper();
@@ -48,11 +49,11 @@ class BackupService {
               'LifeRPG backup created on ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now())}',
         );
 
-        return result.status == ShareResultStatus.success;
+        return shareWasCompleted(result);
       }
     } catch (e) {
       debugPrint('Erro ao criar backup: $e');
-      return false;
+      rethrow;
     }
   }
 

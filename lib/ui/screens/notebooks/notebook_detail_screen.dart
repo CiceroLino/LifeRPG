@@ -150,74 +150,103 @@ class _NotebookDetailScreenState extends State<NotebookDetailScreen> {
     int notebookId, {
     Note? note,
   }) async {
-    final l10n = AppLocalizations.of(context);
-    final titleController = TextEditingController(text: note?.title ?? '');
-    final bodyController = TextEditingController(text: note?.body ?? '');
     final provider = context.read<NotebookProvider>();
+    final draft = await showDialog<({String title, String body})>(
+      context: context,
+      builder: (_) => _NoteDialog(note: note),
+    );
+    if (draft == null) return;
+    if (note == null) {
+      await provider.addNote(
+        Note(notebookId: notebookId, title: draft.title, body: draft.body),
+      );
+    } else {
+      await provider.updateNote(
+        note.copyWith(title: draft.title, body: draft.body),
+      );
+    }
+  }
+}
 
-    final shouldSave =
-        await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            backgroundColor: AppTheme.surface,
-            title: Text(
-              note == null
-                  ? l10n.translate('new_note')
-                  : l10n.translate('edit_note'),
-            ),
-            content: SizedBox(
-              width: 420,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    key: const Key('note-title-field'),
-                    controller: titleController,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      labelText: l10n.translate('note_title'),
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: bodyController,
-                    minLines: 6,
-                    maxLines: 10,
-                    decoration: InputDecoration(
-                      labelText: l10n.translate('note_body'),
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                ],
+class _NoteDialog extends StatefulWidget {
+  const _NoteDialog({this.note});
+
+  final Note? note;
+
+  @override
+  State<_NoteDialog> createState() => _NoteDialogState();
+}
+
+class _NoteDialogState extends State<_NoteDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final _title = TextEditingController(text: widget.note?.title ?? '');
+  late final _body = TextEditingController(text: widget.note?.body ?? '');
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _body.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    // An invalid note keeps the dialog open, so the typed text is not lost.
+    if (!_formKey.currentState!.validate()) return;
+    Navigator.pop(context, (
+      title: _title.text.trim(),
+      body: _body.text.trim(),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      backgroundColor: AppTheme.surface,
+      title: Text(
+        l10n.translate(widget.note == null ? 'new_note' : 'edit_note'),
+      ),
+      content: SizedBox(
+        width: 420,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                key: const Key('note-title-field'),
+                controller: _title,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: l10n.translate('note_title'),
+                  border: const OutlineInputBorder(),
+                ),
+                validator: (value) => (value ?? '').trim().isEmpty
+                    ? l10n.translate('title_required')
+                    : null,
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(l10n.translate('cancel')),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(l10n.translate('save')),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('note-body-field'),
+                controller: _body,
+                minLines: 6,
+                maxLines: 10,
+                decoration: InputDecoration(
+                  labelText: l10n.translate('note_body'),
+                  border: const OutlineInputBorder(),
+                ),
               ),
             ],
           ),
-        ) ??
-        false;
-
-    final title = titleController.text.trim();
-    final body = bodyController.text.trim();
-    titleController.dispose();
-    bodyController.dispose();
-
-    if (!shouldSave || title.isEmpty) return;
-    if (note == null) {
-      await provider.addNote(
-        Note(notebookId: notebookId, title: title, body: body),
-      );
-    } else {
-      await provider.updateNote(note.copyWith(title: title, body: body));
-    }
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l10n.translate('cancel')),
+        ),
+        TextButton(onPressed: _save, child: Text(l10n.translate('save'))),
+      ],
+    );
   }
 }

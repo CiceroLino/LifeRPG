@@ -103,6 +103,13 @@ class FakeTavernPlayback implements TavernPlayback {
   }
 }
 
+Future<void> waitUntil(bool Function() condition) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  while (!condition() && DateTime.now().isBefore(deadline)) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -457,16 +464,52 @@ void main() {
 
       playback.emitPlaying(false);
       await Future<void>.delayed(Duration.zero);
+      playback.emitPosition(const Duration(seconds: 90));
+      await Future<void>.delayed(Duration.zero);
       playback.emitCommand(
         const TavernPlaybackCommand(TavernPlaybackCommandType.completed),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 10));
+      await waitUntil(() => playback.seekPosition != null);
 
       expect(playback.loadCount, 1);
       expect(playback.playCount, 1);
       expect(playback.pauseCount, 1);
+      // Pressing play again starts the finished track over.
+      expect(playback.seekPosition, Duration.zero);
+      expect((await tracks.getTrackById(id))!.position, Duration.zero);
     },
   );
+
+  test('a finished track is stored at zero before the next one plays', () async {
+    final firstId = await provider.importTrackFromPath('/tmp/done-a.mp3');
+    final secondId = await provider.importTrackFromPath('/tmp/done-b.mp3');
+    await provider.playTrack((await tracks.getTrackById(firstId!))!);
+    playback.emitPosition(const Duration(seconds: 90));
+    await Future<void>.delayed(Duration.zero);
+
+    playback.emitCommand(
+      const TavernPlaybackCommand(TavernPlaybackCommandType.completed),
+    );
+    await waitUntil(() => playback.loadCount == 2);
+
+    expect(playback.loadedTrack!.id, secondId);
+    expect((await tracks.getTrackById(firstId))!.position, Duration.zero);
+  });
+
+  test('a stored end position is healed when the track is played', () async {
+    final id = await tracks.insertTrack(
+      AudioTrack(
+        title: 'Finished',
+        filePath: '/tmp/finished.mp3',
+        durationMs: 90000,
+        positionMs: 89980,
+      ),
+    );
+
+    await provider.playTrack((await tracks.getTrackById(id))!);
+
+    expect(playback.loadedPosition, Duration.zero);
+  });
 
   test(
     'archiving active track stops playback and clears active state',

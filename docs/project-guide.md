@@ -204,6 +204,7 @@ Regras:
 - Uma sessão concluída concede `1 XP` por minuto focado ao player.
 - Concluir a sessão cria uma linha em `focus_sessions` com duração planejada, duração concluída, XP concedido, início e conclusão.
 - Pomodoro não completa missão automaticamente e não concede RP, moedas, drops ou XP de skill.
+- O tempo é medido pelo relógio, não só pelos ticks do timer. Segundos em que o sistema suspendeu o app contam; tempo pausado não conta. A duração planejada não muda com o timer rodando.
 - A tela deve recarregar o `PlayerProvider` após a conclusão para refletir XP e nível imediatamente no header.
 
 ## Regras de Missão
@@ -225,7 +226,8 @@ Campos importantes:
 - `locationName`, `latitude`, `longitude`: ponto real no mapa vinculado à missão.
 - `isRecurring`, `recurrenceType`, `recurrenceInterval`, `recurrenceDays`: metadados de recorrência.
 - `lastCompletedAt`, `streak`: tracking de recorrência.
-- `parentMissionId`: subtarefas; são deletadas em cascade junto com a missão pai.
+- `parentMissionId`: subtarefas; são deletadas em cascade junto com a missão pai. A confirmação de exclusão informa quantas serão removidas.
+- `MissionSaveService` rejeita ciclos: uma missão não pode ficar abaixo das próprias subtarefas. As UIs oferecem só pais válidos por `MissionHierarchy.availableParents`.
 - `skillIds`: carregado via `mission_skills`, não armazenado na tabela `missions`.
 
 Criação de missão:
@@ -233,7 +235,10 @@ Criação de missão:
 - O formulário inicia com difficulty 50, urgency 50, fear 30.
 - XP é pré-visualizado com `XPCalculator.calculateMissionXP`.
 - Duração é limitada a `0..60` minutos.
-- Valores de recorrência da UI: `once`, `continuous`, `daily`, `weekly`, `monthly`, `yearly`.
+- Valores de recorrência da UI: `once`, `continuous`, `daily`, `weekly`, `monthly`, `yearly`. O menu rápido do card aceita intervalo de `1..999`.
+- Alterar difficulty, urgency ou fear, no editor ou em "ajustar atributos", recalcula `xpReward`.
+- Em diálogos de escolha de missão pai, cancelar mantém o pai atual; só "nenhuma" remove o vínculo.
+- O editor só substitui os drops da missão depois de carregá-los do banco.
 - `once` é salvo como `isRecurring = false` e `recurrenceType = null`.
 - Qualquer outra recorrência é salva como `isRecurring = true` e `recurrenceType` com o valor escolhido.
 - Uma missão pode ser criada já concluída; isso define `status = completed` e `completedAt = now`, mas não concede recompensas por `MissionCompletionService`.
@@ -287,6 +292,7 @@ Status da missão após conclusão:
 - Missão não recorrente vira `completed`, `completedAt = now`.
 - Missão recorrente permanece `active`, define `lastCompletedAt = now`, incrementa `streak`, limpa `completedAt` e avança `dueDate`.
 - Missão recorrente contínua mantém o mesmo `dueDate`.
+- `reminderAt` mantém a distância até o `dueDate`. Sem `dueDate`, o lembrete avança sozinho pela mesma recorrência.
 - Recorrência diária/semanal/mensal/anual avança a partir do due date antigo até ficar depois de `now`.
 - `recurrenceInterval` é respeitado por recorrência diária, semanal, mensal e anual.
 - `recurrenceDays` pode guiar a próxima data em recorrência semanal.
@@ -298,6 +304,10 @@ Status do resultado de conclusão:
 - `recurringAdvanced`: missão recorrente avançada para uma data futura.
 - `recurringCompleted`: missão recorrente contínua concluída.
 - `duplicateBlocked`: nenhuma recompensa concedida.
+
+A UI lê `MissionProvider.error` e `lastCompletionResult` antes de anunciar sucesso. Conclusão bloqueada mostra aviso, falha mostra erro, e drops ganhos aparecem na mensagem. Após concluir, recarregue player, skills e inventário.
+
+Limpar histórico apaga as missões concluídas numa única transação. Subtarefas não concluídas de uma missão apagada são mantidas e ficam sem missão pai.
 
 ## Filtros e Ordenação de Missões
 
@@ -467,10 +477,12 @@ Tomes:
 - `Tome.filePath` deve apontar para o PDF gerenciado internamente.
 - A leitura usa `TomeReaderScreen` com `pdfrx`; não depende de app externo nem de `url_launcher`.
 - O reader atualiza `currentPage`, `totalPages` e `lastOpenedAt` por `TomeProvider`.
+- A página atual vem de `currentTomePage` (`lib/core/utils/tome_page_tracker.dart`): vale a página mais visível, e chegar ao fim do documento conta como última página. A regra padrão do `pdfrx` mantinha a página de abertura enquanto metade dela estivesse na tela.
 
 Tavern:
 
 - `AudioTrack.filePath` deve apontar para o áudio gerenciado internamente.
+- Uma faixa concluída volta para a posição zero antes de a próxima tocar; o progresso salvo só vale para faixas interrompidas.
 - `TavernProvider` é dono de fila, faixa ativa, progresso, shuffle e repeat (`off`, `all`, `one`).
 - `TavernAudioService` continua isolando `audio_service`/`just_audio` e repassa comandos de mídia de sistema como pause, stop, seek, previous, next e completed para o provider.
 
@@ -632,8 +644,10 @@ Setup de banco por plataforma vive em `lib/core/platform/database_platform*.dart
 
 Avatar e backup usam implementações específicas por plataforma:
 
-- Auxiliares de imagem/storage de avatar em `lib/core/platform/custom_avatar_storage*.dart` e `lib/ui/widgets/common/avatar_image*.dart`.
-- Implementações de backup em `lib/services/backup_service*.dart`.
+- Auxiliares de imagem/storage de avatar em `lib/core/platform/custom_avatar_storage*.dart` e `lib/ui/widgets/common/avatar_image*.dart`. Cada avatar importado recebe um nome próprio.
+- Implementações de backup em `lib/services/backup_service*.dart`. `createBackupFile` devolve `false` só quando o usuário cancela e lança exceção em falhas. Na Web, `share_plus` informa `unavailable` mesmo quando o arquivo foi salvo; use `shareWasCompleted`.
+
+`MainScreen` constrói cada tela na primeira visita. O mapa depende disso: ele pede tiles ao OSM centrados nas missões e não deve fazer isso antes de ser aberto.
 
 Suporte web inclui assets SQLite wasm em `web/`.
 
@@ -665,9 +679,13 @@ Adicione ou atualize testes ao mudar:
 
 Arquivos de teste focados existentes:
 
+- `test/services/mission_flow_regression_test.dart`
+- `test/ui/screens/missions/missions_list_actions_test.dart`
 - `test/core/utils/mission_strategy_calculator_test.dart`
 - `test/core/utils/energy_schedule_calculator_test.dart`
 - `test/core/utils/daily_time_budget_advisor_test.dart`
+- `test/core/utils/mission_hierarchy_test.dart`
+- `test/core/utils/tome_page_tracker_test.dart`
 - `test/services/mission_completion_service_test.dart`
 - `test/data/database/mission_attribute_migration_test.dart`
 - `test/data/database/mission_v7_strategy_migration_test.dart`
@@ -680,8 +698,10 @@ Arquivos de teste focados existentes:
 ## Pontos de Atenção Conhecidos
 
 - `MissionRepository.complete` ignora recompensa e histórico. Evite em conclusão visível ao usuário.
-- `MissionProvider.updateMission` não limpa skills da missão quando `skillIds` está vazio.
 - Criar uma missão com `Mission Complete` marcado não concede XP/RP. Apenas salva status concluído.
+- Reativar uma missão concluída permite concluí-la de novo e receber a recompensa outra vez.
+- No Pomodoro, `Complete` sem iniciar o timer concede o XP do tempo planejado inteiro.
+- O editor de missão não tem botão para limpar vencimento ou lembrete.
 - `energyRequired` existe, mas conclusão de missão não consome energia.
 - `themeMode` existe em `Player`, mas `MaterialApp` atualmente força dark theme.
 - `RewardRepository.purchaseReward` assume que a linha do player existe.
@@ -720,7 +740,7 @@ As chaves legadas de efeitos sonoros e início da semana permanecem compatíveis
 | --- | --- | --- | --- | --- |
 | Linux | Application Support, importação local | libmpv do sistema via media_kit; instalar libmpv/mpv atualizado | Agendamento indisponível, aviso sem perder missão | Build release, decode WAV nativo |
 | Windows | Application Support, importação local | WinRT MediaPlayer (`just_audio_windows`), codecs do sistema | Adaptador Windows configurado | CI configurado; execução pendente |
-| Android | SQLite e arquivos internos | just_audio/audio_service, background | Permissão + schedule/boot receivers; inexato | SDK local ausente; job CI preparado |
+| Android | SQLite e arquivos internos | just_audio/audio_service, background | Permissão + schedule/boot receivers; inexato | APK debug em emulador API 36: abertura, banco e leitura de PDF; lembrete em aparelho pendente |
 | iOS/macOS | Storage local; macOS user-selected entitlement | Backend nativo just_audio | Permissão e som por preferência | Build/runtime Apple pendentes |
 | Web | SQLite WASM/IndexedDB, backup JSON | Backend Web, limitado aos arquivos/URLs acessíveis | Agendamento indisponível | Chromium release smoke; importação local desabilitada |
 
@@ -728,7 +748,7 @@ Falha de áudio/notificações não impede a inicialização. Falha de storage e
 
 ## Desenvolvimento, release e segurança
 
-SDK fixado por `.fvmrc`: Flutter 3.44.2. Instale/resolva com `flutter pub get --enforce-lockfile`; rode `flutter analyze`, `flutter test`, `python3 -m unittest discover -s tool -p 'test_*.py'`, `python3 tool/security_audit.py`, `flutter build web --release` e `node tool/web_smoke.mjs`. O teste nativo Linux requer libmpv; CI Linux instala o pacote. Web smoke requer Node 24 e Chromium (`CHROME_BIN` opcional).
+SDK fixado por `.fvmrc`: Flutter 3.47.9. O `pubspec.yaml` exige Dart 3.13.7 ou mais novo, porque versões anteriores embutem a falha de TLS GHSA-frr6-h895-5pxp. Instale/resolva com `flutter pub get --enforce-lockfile`; rode `flutter analyze`, `flutter test`, `python3 -m unittest discover -s tool -p 'test_*.py'`, `python3 tool/security_audit.py`, `flutter build web --release` e `node tool/web_smoke.mjs`. O teste nativo Linux requer libmpv; CI Linux instala o pacote. Web smoke requer Node 24 e Chromium (`CHROME_BIN` opcional).
 
 No ambiente desta auditoria, use `TMPDIR` num diretório com quota disponível. Testes nunca devem usar o banco do usuário.
 

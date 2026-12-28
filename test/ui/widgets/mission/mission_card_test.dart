@@ -95,4 +95,29 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('the title uses the free width of the header', (tester) async {
+    setViewport(tester, const Size(360, 740));
+    Future<void> pumpCard({required bool isExpanded}) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MissionCard(mission: _mission(), isExpanded: isExpanded),
+        ),
+      ),
+    );
+
+    await pumpCard(isExpanded: false);
+    final addIcon = tester.getRect(find.byIcon(Icons.add).first);
+    expect(
+      tester.getRect(find.text('Study Flutter')).left - addIcon.right,
+      lessThan(16),
+    );
+
+    await pumpCard(isExpanded: true);
+    final status = tester.getRect(find.text('Active').first);
+    expect(
+      tester.getRect(find.text('Study Flutter')).left - status.right,
+      inInclusiveRange(8, 16),
+    );
+  });
 }

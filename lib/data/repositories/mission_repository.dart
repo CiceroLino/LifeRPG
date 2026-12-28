@@ -114,6 +114,21 @@ class MissionRepository {
     return await db.delete('missions', where: 'id = ?', whereArgs: [id]);
   }, readOnly: false);
 
+  /// Deletes completed missions. Unfinished subtasks are detached first because
+  /// the parent foreign key cascades.
+  Future<int> deleteCompleted() => DataOperations.instance.run(() async {
+    final db = await _dbHelper.database;
+    return db.transaction((txn) async {
+      await txn.rawUpdate('''
+        UPDATE missions SET parent_mission_id = NULL
+        WHERE status <> 'completed' AND parent_mission_id IN (
+          SELECT id FROM missions WHERE status = 'completed'
+        )
+      ''');
+      return txn.delete('missions', where: "status = 'completed'");
+    });
+  }, readOnly: false);
+
   Future<void> linkSkills(
     int missionId,
     List<int> skillIds, {

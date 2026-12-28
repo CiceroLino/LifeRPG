@@ -1,4 +1,5 @@
 import 'package:liferpg/ui/screens/missions/mission_editor_screen.dart';
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:provider/single_child_widget.dart';
 
 import 'package:liferpg/data/models/mission.dart';
+import 'package:liferpg/data/models/mission_completion_event.dart';
 import 'package:liferpg/data/models/mission_reward_drop.dart';
 import 'package:liferpg/data/models/skill.dart';
 import 'package:liferpg/providers/mission_provider.dart';
@@ -47,6 +49,10 @@ class FakeMissionProvider extends MissionProvider {
 
   @override
   Future<void> loadMissions() async {}
+
+  @override
+  Future<List<MissionCompletionEvent>> loadCompletionHistory() async =>
+      const [];
 
   @override
   Future<int?> addMission(

@@ -160,4 +160,48 @@ void main() {
   tearDownAll(() {
     FilePicker.platform = filePickerBaseline;
   });
+
+  testWidgets('editing a tome saves without controller errors', (
+    tester,
+  ) async {
+    final provider = _RecordingTomeProvider([
+      Tome(id: 1, title: 'Arcane', filePath: '/tmp/a.pdf', totalPages: 10),
+    ]);
+    await tester.pumpWidget(
+      ChangeNotifierProvider<TomeProvider>.value(
+        value: provider,
+        child: const MaterialApp(
+          localizationsDelegates: [AppLocalizations.delegate],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: TomesScreen()),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit').last);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('tome-title-field')), ' ');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a title.'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('tome-title-field')), 'New');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(provider.updated.single.title, 'New');
+    expect(provider.updated.single.totalPages, 10);
+  });
+}
+
+class _RecordingTomeProvider extends FakeTomeProvider {
+  _RecordingTomeProvider(super.fakeTomes);
+
+  final updated = <Tome>[];
+
+  @override
+  Future<void> updateTome(Tome tome) async => updated.add(tome);
 }

@@ -17,6 +17,8 @@ import 'package:liferpg/providers/tavern_provider.dart';
 import 'package:liferpg/providers/tome_provider.dart';
 import 'package:liferpg/services/tavern_audio_service.dart';
 import 'package:liferpg/ui/screens/main_screen.dart';
+import 'package:liferpg/ui/screens/map/map_screen.dart';
+import 'package:liferpg/ui/screens/missions/missions_list_screen.dart';
 import 'package:liferpg/ui/widgets/common/liferpg_app_bar.dart';
 import 'package:liferpg/ui/widgets/player/player_stats_header.dart';
 
@@ -277,5 +279,37 @@ void main() {
 
     expect(find.text('Tavern'), findsOneWidget);
     expect(find.text('Focus Quest'), findsOneWidget);
+  });
+
+  testWidgets('the selected tab matches the active filter', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(900, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await pumpMain(tester, FakeMissionProvider());
+
+    TabController controller() => DefaultTabController.of(
+      tester.element(find.byType(TabBar)),
+    );
+    // The provider starts with every mission, which is the second tab.
+    expect(controller().index, 1);
+
+    Future<void> open(String screen) async {
+      await tester.tap(find.text('LifeRPG'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text(screen).last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    await open('Tavern');
+    expect(find.byType(TabBar), findsNothing);
+    await open('Missions');
+    expect(controller().index, 1);
+  });
+
+  testWidgets('the map is not built before it is opened', (tester) async {
+    await pumpMain(tester, FakeMissionProvider());
+    expect(find.byType(MapScreen, skipOffstage: false), findsNothing);
+    expect(find.byType(MissionsListScreen), findsOneWidget);
   });
 }

@@ -57,6 +57,11 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Use standard WinRT coroutines while keeping both plugins in C++17 mode.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND MSVC_VERSION GREATER_EQUAL 1929)
+  target_compile_options(flutter_local_notifications_windows PRIVATE /await:strict)
+  target_compile_options(just_audio_windows_plugin PRIVATE /await:strict)
+endif()
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can

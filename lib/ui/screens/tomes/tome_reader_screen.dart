@@ -5,6 +5,7 @@ import 'package:pdfrx/pdfrx.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/tome_page_tracker.dart';
 import '../../../data/models/tome.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../providers/tome_provider.dart';
@@ -22,9 +23,17 @@ class _TomeReaderScreenState extends State<TomeReaderScreen> {
   late int _currentPage = widget.tome.currentPage <= 0
       ? 1
       : widget.tome.currentPage;
+  // Page callbacks can arrive while the screen is closing.
+  late final TomeProvider _provider;
   int? _totalPages;
   int? _lastPersistedPage;
   int? _lastPersistedTotalPages;
+
+  @override
+  void initState() {
+    super.initState();
+    _provider = context.read<TomeProvider>();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -60,6 +69,8 @@ class _TomeReaderScreenState extends State<TomeReaderScreen> {
         params: PdfViewerParams(
           backgroundColor: AppTheme.background,
           margin: 8,
+          calculateCurrentPageNumber: (visible, pages, _) =>
+              currentTomePage(visible, pages),
           onViewerReady: (document, controller) {
             final pageCount = controller.pageCount;
             if (mounted) {
@@ -68,7 +79,7 @@ class _TomeReaderScreenState extends State<TomeReaderScreen> {
             _persistProgress(currentPage: _currentPage, totalPages: pageCount);
             final id = widget.tome.id;
             if (id != null) {
-              unawaited(context.read<TomeProvider>().markOpened(id));
+              unawaited(_provider.markOpened(id));
             }
           },
           onPageChanged: (pageNumber) {
@@ -108,7 +119,7 @@ class _TomeReaderScreenState extends State<TomeReaderScreen> {
     _lastPersistedPage = currentPage;
     _lastPersistedTotalPages = totalPages;
     unawaited(
-      context.read<TomeProvider>().updateReadingProgress(
+      _provider.updateReadingProgress(
         id,
         currentPage: currentPage,
         totalPages: totalPages,

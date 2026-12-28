@@ -4,16 +4,22 @@ import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/daily_time_budget_advisor.dart';
+import '../../../core/utils/date_bounds.dart';
+import '../../../core/utils/mission_hierarchy.dart';
+import '../../../core/utils/xp_calculator.dart';
 import '../../../data/models/mission.dart';
 import '../../../data/repositories/mission_reward_drop_repository.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../../providers/inventory_provider.dart';
 import '../../../providers/mission_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../../providers/skill_provider.dart';
+import '../../../services/mission_completion_service.dart';
 import '../../widgets/common/game_snack_bar.dart';
 import 'mission_editor_screen.dart';
 import 'mission_form_screen.dart';
 import '../../widgets/mission/mission_card.dart';
+import '../../widgets/mission/mission_quick_edit_dialogs.dart';
 
 class MissionsListScreen extends StatefulWidget {
   const MissionsListScreen({super.key});
@@ -105,28 +111,70 @@ class _MissionsListScreenState extends State<MissionsListScreen> {
     final missionProvider = context.read<MissionProvider>();
     final playerProvider = context.read<PlayerProvider>();
     final skillProvider = context.read<SkillProvider>();
+    final inventoryProvider = context.read<InventoryProvider>();
     final l10n = AppLocalizations.of(context);
 
     await missionProvider.updateMissionStatus(mission.id!, status);
+    final failed = missionProvider.error != null;
+    final result = missionProvider.lastCompletionResult;
     if (status == 'completed') {
       await Future.wait([
         playerProvider.loadPlayer(),
         skillProvider.loadSkills(),
+        inventoryProvider.loadItems(),
       ]);
     }
     if (!mounted) return;
+    if (failed) {
+      _showActionFailed();
+      return;
+    }
+    if (result?.status == MissionCompletionStatus.duplicateBlocked) {
+      GameSnackBar.show(
+        context,
+        title: mission.title,
+        message: l10n.translate('mission_not_due_yet'),
+        type: GameSnackBarType.info,
+      );
+      return;
+    }
 
+    final receivedItems = [
+      for (final drop in result?.rewardDrops ?? const [])
+        if (drop.wasAwarded) '${drop.rewardNameSnapshot} x${drop.quantity}',
+    ];
     GameSnackBar.show(
       context,
       title: status == 'completed'
           ? l10n.translate('mission_marked_completed')
           : l10n.translate('mission_status_updated'),
-      message:
-          '${mission.title} · ${status.toUpperCase()}${missionProvider.warning == null ? '' : '\n${missionProvider.warning}'}',
+      message: [
+        '${mission.title} · ${status.toUpperCase()}',
+        if (receivedItems.isNotEmpty)
+          l10n
+              .translate('mission_items_received')
+              .replaceFirst('{items}', receivedItems.join(', ')),
+        ?missionProvider.warning,
+      ].join('\n'),
       type: status == 'completed'
           ? GameSnackBarType.reward
           : GameSnackBarType.info,
     );
+  }
+
+  void _showActionFailed() => GameSnackBar.show(
+    context,
+    message: AppLocalizations.of(context).translate('action_failed'),
+    type: GameSnackBarType.error,
+  );
+
+  void _reportMutation(MissionProvider provider) {
+    if (!mounted) return;
+    if (provider.error != null) {
+      _showActionFailed();
+    } else {
+      showMissionWarning(context, provider.warning);
+    }
   }
 
   Future<void> _addSubtask(Mission mission) async {
@@ -147,10 +195,9 @@ class _MissionsListScreenState extends State<MissionsListScreen> {
   Future<void> _updateMission(Mission mission) async {
     if (mission.id == null) return;
     final missionProvider = context.read<MissionProvider>();
-    final existingDrops = await _dropsRepo.getByMissionId(mission.id!);
-    if (!mounted) return;
-    await missionProvider.updateMission(mission, rewardDrops: existingDrops);
-    if (mounted) showMissionWarning(context, missionProvider.warning);
+    // Null drops keep the stored ones.
+    await missionProvider.updateMission(mission);
+    _reportMutation(missionProvider);
   }
 
   Future<void> _duplicateMission(Mission mission) async {
@@ -169,43 +216,15 @@ class _MissionsListScreenState extends State<MissionsListScreen> {
     final drops = await _dropsRepo.getByMissionId(mission.id!);
     if (!mounted) return;
     await missionProvider.addMission(duplicate, rewardDrops: drops);
-    if (mounted) showMissionWarning(context, missionProvider.warning);
+    _reportMutation(missionProvider);
   }
 
   Future<void> _editMissionNotes(Mission mission) async {
-    final notesController = TextEditingController(text: mission.notes);
-    final l10n = AppLocalizations.of(context);
-
-    final shouldSave =
-        await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            backgroundColor: AppTheme.background,
-            title: Text(l10n.translate('edit_notes')),
-            content: TextField(
-              controller: notesController,
-              minLines: 4,
-              maxLines: 8,
-              decoration: const InputDecoration(border: OutlineInputBorder()),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(l10n.translate('cancel')),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(l10n.translate('apply')),
-              ),
-            ],
-          ),
-        ) ??
-        false;
-
-    final notes = notesController.text.trim();
-    notesController.dispose();
-
-    if (!mounted || !shouldSave) return;
+    final notes = await showDialog<String>(
+      context: context,
+      builder: (_) => MissionNotesDialog(notes: mission.notes),
+    );
+    if (!mounted || notes == null) return;
     await _updateMission(mission.copyWith(notes: notes));
   }
 
@@ -261,6 +280,11 @@ class _MissionsListScreenState extends State<MissionsListScreen> {
                   difficulty: difficulty.round(),
                   urgency: urgency.round(),
                   fear: fear.round(),
+                  xpReward: XPCalculator.calculateMissionXP(
+                    difficulty: difficulty.round(),
+                    urgency: urgency.round(),
+                    fear: fear.round(),
+                  ),
                 ),
               ),
               child: Text(l10n.translate('apply')),
@@ -308,10 +332,14 @@ class _MissionsListScreenState extends State<MissionsListScreen> {
         final deleteMessage = l10n
             .translate('delete_action_done')
             .replaceFirst('{title}', mission.title);
-        final confirm = await _confirmDelete(mission.title);
+        final confirm = await _confirmDelete(mission);
         if (!confirm || mission.id == null) return;
         await missionProvider.deleteMission(mission.id!);
         if (!mounted) return;
+        if (missionProvider.error != null) {
+          _showActionFailed();
+          return;
+        }
         GameSnackBar.show(
           context,
           title: deleteTitle,
@@ -346,11 +374,14 @@ class _MissionsListScreenState extends State<MissionsListScreen> {
   }
 
   Future<void> _rescheduleMission(Mission mission) async {
+    final now = DateTime.now();
+    final firstDate = now.subtract(const Duration(days: 365));
+    final lastDate = now.add(const Duration(days: 365 * 4));
     final selected = await showDatePicker(
       context: context,
-      initialDate: mission.dueDate ?? DateTime.now(),
-      firstDate: DateTime.now().subtract(const Duration(days: 365)),
-      lastDate: DateTime.now().add(const Duration(days: 365 * 4)),
+      initialDate: clampDate(mission.dueDate ?? now, firstDate, lastDate),
+      firstDate: firstDate,
+      lastDate: lastDate,
     );
     if (selected == null || mission.id == null) return;
     await _updateMission(mission.copyWith(dueDate: selected));
@@ -358,135 +389,31 @@ class _MissionsListScreenState extends State<MissionsListScreen> {
 
   Future<void> _editRecurrence(Mission mission) async {
     if (mission.id == null) return;
-    final l10n = AppLocalizations.of(context);
-    String recurrence = mission.recurrenceType ?? 'once';
-    int interval = mission.recurrenceInterval ?? 1;
-
-    final updated = await showDialog<Mission>(
+    final selection = await showDialog<RecurrenceSelection>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppTheme.surface,
-        title: Text(l10n.translate('mission_menu_recurrence')),
-        content: StatefulBuilder(
-          builder: (context, setState) {
-            return SizedBox(
-              width: 320,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<String>(
-                    initialValue: recurrence,
-                    items: [
-                      DropdownMenuItem(
-                        value: 'once',
-                        child: Text(l10n.translate('mission_recurrence_once')),
-                      ),
-                      DropdownMenuItem(
-                        value: 'continuous',
-                        child: Text(
-                          l10n.translate('mission_recurrence_continuous'),
-                        ),
-                      ),
-                      DropdownMenuItem(
-                        value: 'daily',
-                        child: Text(l10n.translate('mission_recurrence_daily')),
-                      ),
-                      DropdownMenuItem(
-                        value: 'weekly',
-                        child: Text(
-                          l10n.translate('mission_recurrence_weekly'),
-                        ),
-                      ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) {
-                        setState(() => recurrence = value);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  if (recurrence != 'once') ...[
-                    TextField(
-                      decoration: InputDecoration(
-                        labelText: l10n.translate('recurrence_interval'),
-                        border: const OutlineInputBorder(),
-                      ),
-                      keyboardType: TextInputType.number,
-                      onChanged: (value) {
-                        interval = int.tryParse(value) ?? interval;
-                      },
-                    ),
-                  ],
-                ],
-              ),
-            );
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(l10n.translate('cancel')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(
-              context,
-              mission.copyWith(
-                recurrenceType: recurrence == 'once' ? null : recurrence,
-                recurrenceInterval: recurrence == 'once' ? null : interval,
-                isRecurring: recurrence != 'once',
-              ),
-            ),
-            child: Text(l10n.translate('apply')),
-          ),
-        ],
+      builder: (_) => RecurrenceDialog(
+        type: mission.recurrenceType,
+        interval: mission.recurrenceInterval,
       ),
     );
-
-    if (!mounted || updated == null) return;
-    await _updateMission(updated);
+    if (!mounted || selection == null) return;
+    await _updateMission(
+      mission.copyWith(
+        recurrenceType: selection.type,
+        recurrenceInterval: selection.interval,
+        isRecurring: selection.type != null,
+      ),
+    );
   }
 
   Future<void> _editDuration(Mission mission) async {
-    final l10n = AppLocalizations.of(context);
-    final durationController = TextEditingController(
-      text: mission.estimatedDuration?.toString() ?? '',
-    );
-
-    final newDuration = await showDialog<int>(
+    if (mission.id == null) return;
+    final minutes = await showDialog<int>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppTheme.surface,
-        title: Text(l10n.translate('mission_menu_duration')),
-        content: TextField(
-          controller: durationController,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-            labelText: l10n.translate('duration_minutes'),
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(l10n.translate('cancel')),
-          ),
-          TextButton(
-            onPressed: () {
-              final value = int.tryParse(durationController.text.trim());
-              if (value == null || value < 0) {
-                Navigator.pop(context);
-                return;
-              }
-              Navigator.pop(context, value);
-            },
-            child: Text(l10n.translate('apply')),
-          ),
-        ],
-      ),
+      builder: (_) => DurationDialog(minutes: mission.estimatedDuration),
     );
-    durationController.dispose();
-    if (!mounted || newDuration == null || mission.id == null) return;
-    await _updateMission(mission.copyWith(estimatedDuration: newDuration));
+    if (!mounted || minutes == null) return;
+    await _updateMission(mission.copyWith(estimatedDuration: minutes));
   }
 
   Future<void> _editSkills(Mission mission) async {
@@ -549,10 +476,14 @@ class _MissionsListScreenState extends State<MissionsListScreen> {
 
   Future<void> _moveMission(Mission mission) async {
     final l10n = AppLocalizations.of(context);
-    final missions = context.read<MissionProvider>().missions;
+    final parents = MissionHierarchy.availableParents(
+      mission.id,
+      context.read<MissionProvider>().missions,
+    );
     int? selected = mission.parentMissionId;
 
-    final updatedParent = await showDialog<int?>(
+    // The record tells "no parent" apart from a dismissed dialog.
+    final choice = await showDialog<({int? parentId})>(
       context: context,
       builder: (context) {
         return AlertDialog(
@@ -562,8 +493,8 @@ class _MissionsListScreenState extends State<MissionsListScreen> {
             builder: (context, setState) {
               return SizedBox(
                 width: 320,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+                child: ListView(
+                  shrinkWrap: true,
                   children: [
                     ListTile(
                       title: Text(l10n.translate('none')),
@@ -577,22 +508,20 @@ class _MissionsListScreenState extends State<MissionsListScreen> {
                       ),
                       onTap: () => setState(() => selected = null),
                     ),
-                    ...missions
-                        .where((m) => m.id != mission.id && m.id != null)
-                        .map(
-                          (option) => ListTile(
-                            title: Text(option.title),
-                            leading: Icon(
-                              selected == option.id
-                                  ? Icons.radio_button_checked
-                                  : Icons.radio_button_unchecked,
-                              color: selected == option.id
-                                  ? AppTheme.primary
-                                  : AppTheme.textSecondary,
-                            ),
-                            onTap: () => setState(() => selected = option.id),
-                          ),
+                    ...parents.map(
+                      (option) => ListTile(
+                        title: Text(option.title),
+                        leading: Icon(
+                          selected == option.id
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked,
+                          color: selected == option.id
+                              ? AppTheme.primary
+                              : AppTheme.textSecondary,
                         ),
+                        onTap: () => setState(() => selected = option.id),
+                      ),
+                    ),
                   ],
                 ),
               );
@@ -604,7 +533,7 @@ class _MissionsListScreenState extends State<MissionsListScreen> {
               child: Text(l10n.translate('cancel')),
             ),
             TextButton(
-              onPressed: () => Navigator.pop(context, selected),
+              onPressed: () => Navigator.pop(context, (parentId: selected)),
               child: Text(l10n.translate('apply')),
             ),
           ],
@@ -612,18 +541,30 @@ class _MissionsListScreenState extends State<MissionsListScreen> {
       },
     );
 
-    if (mission.id == null || !mounted) return;
-    await _updateMission(mission.copyWith(parentMissionId: updatedParent));
+    if (mission.id == null || !mounted || choice == null) return;
+    await _updateMission(mission.copyWith(parentMissionId: choice.parentId));
   }
 
-  Future<bool> _confirmDelete(String title) async {
+  Future<bool> _confirmDelete(Mission mission) async {
     final l10n = AppLocalizations.of(context);
+    final id = mission.id;
+    final subtasks = id == null
+        ? 0
+        : MissionHierarchy.descendantIds(
+            id,
+            context.read<MissionProvider>().missions,
+          ).length;
+    final question = '${l10n.translate('confirm_delete')} ${mission.title}';
     final result = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: AppTheme.surface,
         title: Text(l10n.translate('confirm')),
-        content: Text('${l10n.translate('confirm_delete')} $title'),
+        content: Text(
+          subtasks == 0
+              ? question
+              : '$question\n\n${l10n.translate('delete_subtasks_warning').replaceFirst('{count}', '$subtasks')}',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),

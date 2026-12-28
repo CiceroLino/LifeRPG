@@ -1,17 +1,18 @@
 import '../../widgets/common/mission_warning.dart';
+
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/date_bounds.dart';
+import '../../../core/utils/mission_hierarchy.dart';
 import '../../../core/utils/reward_point_advisor.dart';
 import '../../../core/utils/xp_calculator.dart';
 import '../../../data/models/mission.dart';
 import '../../../data/models/mission_reward_drop.dart';
 import '../../../data/models/reward.dart';
 import '../../../data/models/skill.dart';
-import '../../../data/repositories/mission_completion_history_repository.dart';
-import '../../../data/repositories/mission_reward_drop_repository.dart';
 import '../../../providers/mission_provider.dart';
 import '../../../providers/reward_provider.dart';
 import '../../../providers/skill_provider.dart';
@@ -48,10 +49,8 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
   Set<int> _selectedSkillIds = {};
   MissionLocationSelection? _location;
   List<MissionRewardDrop> _rewardDrops = [];
-  final MissionRewardDropRepository _dropRepository =
-      MissionRewardDropRepository();
-  final MissionCompletionHistoryRepository _historyRepository =
-      MissionCompletionHistoryRepository();
+  // Until the stored drops are known, saving must not replace them.
+  bool _dropsLoaded = false;
   List<RewardPointHistorySample> _historicalRewardSamples = const [];
 
   @override
@@ -110,9 +109,10 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
     final rewardProvider = context.watch<RewardProvider>();
     final missionProvider = context.watch<MissionProvider>();
     final allMissions = missionProvider.missions;
-    final availableParentMissions = allMissions
-        .where((m) => m.id != widget.initial?.id)
-        .toList();
+    final availableParentMissions = MissionHierarchy.availableParents(
+      widget.initial?.id,
+      allMissions,
+    );
     final selectedSkills = skillProvider.skills
         .where((skill) => _selectedSkillIds.contains(skill.id))
         .toList();
@@ -336,11 +336,8 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
                               initialValue: _rewardPoints,
                             ),
                           );
-                          if (value != null) {
-                            setState(() {
-                              _rewardPoints = value;
-                            });
-                          }
+                          if (!mounted || value == null) return;
+                          setState(() => _rewardPoints = value);
                         },
                         child: Text('Definir pontos ($_rewardPoints)'),
                       ),
@@ -364,6 +361,7 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
                 const SizedBox(height: 8),
                 _EditorRewardDrops(
                   drops: _rewardDrops,
+                  isLoaded: _dropsLoaded,
                   rewards: rewardProvider.rewards,
                   onAdd: _pickRewardDrop,
                   onRemove: (drop) => setState(() => _rewardDrops.remove(drop)),
@@ -392,7 +390,9 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
 
   Future<void> _loadRewardHistorySamples() async {
     try {
-      final events = await _historyRepository.getAll();
+      final events = await context
+          .read<MissionProvider>()
+          .loadCompletionHistory();
       if (!mounted) return;
       setState(() {
         _historicalRewardSamples = events
@@ -411,15 +411,16 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
 
   Future<void> _pickDate() async {
     final now = DateTime.now();
+    final firstDate = now.subtract(const Duration(days: 365));
+    final lastDate = now.add(const Duration(days: 365 * 5));
     final picked = await showDatePicker(
       context: context,
-      initialDate: _dueDate ?? now,
-      firstDate: now.subtract(const Duration(days: 365)),
-      lastDate: now.add(const Duration(days: 365 * 5)),
+      initialDate: clampDate(_dueDate ?? now, firstDate, lastDate),
+      firstDate: firstDate,
+      lastDate: lastDate,
     );
-    if (picked != null) {
-      setState(() => _dueDate = picked);
-    }
+    if (!mounted || picked == null) return;
+    setState(() => _dueDate = picked);
   }
 
   Future<void> _pickRecurrence() async {
@@ -448,18 +449,18 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
         );
       },
     );
-    if (value != null) {
-      setState(() => _recurrence = value);
-    }
+    if (!mounted || value == null) return;
+    setState(() => _recurrence = value);
   }
 
   Future<void> _pickReminder() async {
     final now = DateTime.now();
+    final lastDate = now.add(const Duration(days: 365 * 5));
     final date = await showDatePicker(
       context: context,
-      initialDate: _reminderAt ?? _dueDate ?? now,
+      initialDate: clampDate(_reminderAt ?? _dueDate ?? now, now, lastDate),
       firstDate: now,
-      lastDate: now.add(const Duration(days: 365 * 5)),
+      lastDate: lastDate,
     );
     if (!mounted || date == null) return;
     final time = await showTimePicker(
@@ -490,10 +491,25 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
 
   Future<void> _loadRewardDrops() async {
     final missionId = widget.initial?.id;
-    if (missionId == null) return;
-    final drops = await _dropRepository.getByMissionId(missionId);
-    if (!mounted) return;
-    setState(() => _rewardDrops = drops);
+    if (missionId == null) {
+      setState(() => _dropsLoaded = true);
+      return;
+    }
+    try {
+      final drops = await context.read<MissionProvider>().loadRewardDrops(
+        missionId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _rewardDrops = drops;
+        _dropsLoaded = true;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Erro ao carregar drops: $error')));
+    }
   }
 
   Future<void> _pickRewardDrop() async {
@@ -502,7 +518,7 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
       context: context,
       builder: (context) => _EditorRewardDropDialog(rewards: rewards),
     );
-    if (result == null) return;
+    if (!mounted || result == null) return;
     setState(() => _rewardDrops = [..._rewardDrops, result]);
   }
 
@@ -615,15 +631,13 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
       },
     );
 
-    if (result != null) {
-      setState(() {
-        _selectedSkillIds = result;
-      });
-    }
+    if (!mounted || result == null) return;
+    setState(() => _selectedSkillIds = result);
   }
 
   Future<void> _pickParentMission(List<Mission> missions) async {
-    final result = await showModalBottomSheet<int?>(
+    // The record tells "no parent" apart from a dismissed sheet.
+    final result = await showModalBottomSheet<({int? parentId})>(
       context: context,
       showDragHandle: true,
       backgroundColor: AppTheme.surface,
@@ -633,7 +647,7 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
           children: [
             ListTile(
               title: const Text('Sem missão principal'),
-              onTap: () => Navigator.pop(context, null),
+              onTap: () => Navigator.pop(context, (parentId: null)),
             ),
             ...missions.map(
               (mission) => ListTile(
@@ -644,7 +658,7 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
                 trailing: mission.id == _parentMissionId
                     ? const Icon(Icons.check, color: AppTheme.primary)
                     : null,
-                onTap: () => Navigator.pop(context, mission.id),
+                onTap: () => Navigator.pop(context, (parentId: mission.id)),
               ),
             ),
           ],
@@ -652,9 +666,8 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
       },
     );
 
-    setState(() {
-      _parentMissionId = result;
-    });
+    if (!mounted || result == null) return;
+    setState(() => _parentMissionId = result.parentId);
   }
 
   Future<void> _save() async {
@@ -681,6 +694,7 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
       isRecurring: _recurrence != 'once',
       recurrenceType: _recurrence == 'once' ? null : _recurrence,
       recurrenceInterval: base?.recurrenceInterval,
+      recurrenceDays: base?.recurrenceDays ?? const [],
       lastCompletedAt: base?.lastCompletedAt,
       streak: base?.streak ?? 0,
       parentMissionId: _parentMissionId,
@@ -706,7 +720,10 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
         );
         if (id == null) throw StateError(provider.error ?? 'Save failed');
       } else {
-        await provider.updateMission(mission, rewardDrops: _rewardDrops);
+        await provider.updateMission(
+          mission,
+          rewardDrops: _dropsLoaded ? _rewardDrops : null,
+        );
         if (provider.error != null) throw StateError(provider.error!);
       }
       widget.onSave?.call(mission);
@@ -728,12 +745,14 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
 
 class _EditorRewardDrops extends StatelessWidget {
   final List<MissionRewardDrop> drops;
+  final bool isLoaded;
   final List<Reward> rewards;
   final VoidCallback onAdd;
   final ValueChanged<MissionRewardDrop> onRemove;
 
   const _EditorRewardDrops({
     required this.drops,
+    required this.isLoaded,
     required this.rewards,
     required this.onAdd,
     required this.onRemove,
@@ -749,9 +768,9 @@ class _EditorRewardDrops extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (drops.isEmpty)
-          const Text(
-            'Nenhum drop vinculado.',
-            style: TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+          Text(
+            isLoaded ? 'Nenhum drop vinculado.' : 'Drops não carregados.',
+            style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
           )
         else
           ...drops.map((drop) {
@@ -774,7 +793,7 @@ class _EditorRewardDrops extends StatelessWidget {
         Align(
           alignment: Alignment.centerLeft,
           child: OutlinedButton.icon(
-            onPressed: rewards.isEmpty ? null : onAdd,
+            onPressed: rewards.isEmpty || !isLoaded ? null : onAdd,
             icon: const Icon(Icons.add),
             label: Text(
               rewards.isEmpty

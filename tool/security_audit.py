@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Query OSV for resolved Pub/Maven dependencies; inventory bundled Web assets."""
+"""Query OSV for resolved Pub/Maven/build dependencies; inventory bundled Web assets."""
 import argparse
 import hashlib
 import json
@@ -41,6 +41,32 @@ def maven_queries(report):
             for name, version in sorted(selected)]
 
 
+# Plugin ids are not Maven coordinates; OSV lists the implementation artifacts.
+BUILD_PLUGINS = {
+    'com.android.application': 'com.android.tools.build:gradle',
+    'org.jetbrains.kotlin.android': 'org.jetbrains.kotlin:kotlin-gradle-plugin',
+}
+# Shipped with the pinned Flutter SDK, not resolved from a repository.
+LOCAL_PLUGINS = {'dev.flutter.flutter-plugin-loader'}
+
+
+def build_queries(settings, app_build):
+    """Build plugins and desugaring, which the runtime classpath does not list."""
+    selected = set()
+    for plugin, version in re.findall(r'id\("([^"]+)"\)\s+version\s+"([^"]+)"', settings):
+        if plugin in LOCAL_PLUGINS:
+            continue
+        if plugin not in BUILD_PLUGINS:
+            raise ValueError(f'Unmapped build plugin: {plugin}')
+        selected.add((BUILD_PLUGINS[plugin], version))
+    missing = set(BUILD_PLUGINS.values()) - {name for name, _ in selected}
+    if missing:
+        raise ValueError(f'Cannot determine build plugin versions: {", ".join(sorted(missing))}')
+    selected.update(re.findall(r'coreLibraryDesugaring\("([\w.-]+:[\w.-]+):([^"]+)"\)', app_build))
+    return [{'package': {'name': name, 'ecosystem': 'Maven'}, 'version': version}
+            for name, version in sorted(selected)]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--gradle-report', type=Path)
@@ -52,6 +78,10 @@ def main():
     if not gradle:
         raise ValueError('Cannot determine Gradle version.')
     queries.append({'package': {'name': 'org.gradle:gradle-core', 'ecosystem': 'Maven'}, 'version': gradle[1]})
+    queries.extend(build_queries(
+        Path('android/settings.gradle.kts').read_text(),
+        Path('android/app/build.gradle.kts').read_text(),
+    ))
     if args.gradle_report:
         queries.extend(maven_queries(args.gradle_report.read_text()))
     request = urllib.request.Request(
@@ -69,7 +99,7 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps({
         'queries': queries, 'findings': findings, 'webAssetSha256': assets,
-        'coverage': 'Resolved Pub packages, Gradle, and Maven when --gradle-report is supplied. Native engine reachability requires separate review.',
+        'coverage': 'Resolved Pub packages, Gradle, Android build plugins, and Maven when --gradle-report is supplied. Native engine reachability requires separate review.',
     }, indent=2) + '\n')
     print(f'Queried {len(queries)} package versions; {len(findings)} affected versions. Report: {args.output}')
     for finding in findings:

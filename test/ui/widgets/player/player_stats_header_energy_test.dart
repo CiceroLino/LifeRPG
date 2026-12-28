@@ -102,4 +102,16 @@ void main() {
 
     expect(hasMinutePrecision, true);
   });
+
+  testWidgets('the avatar placeholder keeps a whole emoji', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PlayerStatsHeader(player: Player(name: '👩‍🚀 Ada')),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('👩‍🚀'), findsOneWidget);
+  });
 }

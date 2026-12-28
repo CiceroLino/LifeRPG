@@ -1,25 +1,34 @@
 {
-  "reviewDate": "2026-10-21",
+  "reviewDate": "2026-12-28",
   "sqlite": {
-    "dartPackage": "3.5.2",
-    "engine": "3.53.4",
-    "wasmSource": "https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-3.5.2/sqlite3.wasm",
-    "fixedFloorForCve202611822And11824": "3.53.2"
+    "dartPackage": "3.9.4",
+    "engine": "3.55.0",
+    "wasmSource": "https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-3.9.4/sqlite3.wasm",
+    "fixedFloorForCve2026119371To119379And119591": "3.54.0"
   },
   "pdfium": {
-    "pdfrx": "2.4.8",
-    "pdfrxEngine": "0.4.7",
-    "pdfiumDart": "0.2.5",
-    "pdfiumFlutter": "0.2.3",
-    "revision": "chromium/7811",
-    "nativeCveReachability": "pending upstream revision and build-flag mapping; no exploit demonstrated"
+    "pdfrx": "2.13.1",
+    "pdfrxEngine": "0.9.3",
+    "pdfiumDart": "0.4.3",
+    "pdfiumFlutter": "0.4.3",
+    "revision": "chromium/8125",
+    "cveMapping": "Inferred by comparing the PDFium branch with the Chrome version that fixed each CVE. Build flags and reachability were not verified; no exploit demonstrated.",
+    "fixedAfterThisRevision": {
+      "CVE-2026-130976": "158.0.8127.36",
+      "CVE-2026-147868": "159.0.8154.58",
+      "CVE-2026-147964": "159.0.8154.58",
+      "CVE-2026-147995": "159.0.8154.58",
+      "CVE-2026-148027": "159.0.8154.58",
+      "CVE-2026-153142": "159.0.8154.107"
+    },
+    "upstreamStatus": "On 2026-12-28 the newest pdfium_dart (0.4.5) still ships chromium/8125."
   },
   "webAssetSha256": {
-    "web/sqlite3.wasm": "13d3f11d05b39ba0618a7115fb41640a5d48b6300f5d3f325f554b42bd6688a4",
-    "web/sqflite_sw.js": "33435ae3a11a61b78f12fb57104720a628f8c5914daf9ee8dd16de641528969b"
+    "web/sqlite3.wasm": "fec1762150ee9d59a31c164b3b045fdf03f21e11420cb23c6ab174170e7918ca",
+    "web/sqflite_sw.js": "27aaa51d292e9db4e616b5c1ea754754ef7d1c33ec207268f50358fa1694fd5c"
   },
   "validationLimits": [
-    "Android SDK is absent locally.",
+    "Android was checked with a debug build on an API 36 emulator; release signing and physical devices were not.",
     "Apple and Windows builds/runtime require their respective runners.",
     "Pub OSV result does not cover native parsers/system libraries."
   ],
@@ -33,8 +42,8 @@
     "validation": "Linux real WAV decoded using system libmpv 0.41.0-6 and FFmpeg 9.0.1-4. Windows uses OS WinRT MediaPlayer; removed bundled 2023 libmpv archive. Native Windows runtime pending."
   },
   "linuxArtifactSha256": {
-    "libpdfium.so": "d106072a29b3689a5d6739948f98a97fe3ec82f5a1c309dc44e86f6c549fb44e",
-    "libsqlite3.so": "b17729184e5a2818055ecbddd5ed6642521bfe6e56aafa472330e483c0e2e0d2"
+    "libpdfium.so": "1c251efce460d67437a4c76d4be9033ae2f17bf5603f5bff1af10209b94ca723",
+    "libsqlite3.so": "502460c7ae190eb70d4603687df32ebc007dc3dfacdc1c251aa52500e311ee95"
   },
-  "nativeArtifactLimits": "Hashes identify the locally built Linux files, not a proof of security. Other OS artifacts and PDFium revision/build-flag advisory mapping remain unverified."
+  "nativeArtifactLimits": "Hashes identify the locally built Linux files, not a proof of security. Artifacts of other operating systems and PDFium build flags remain unverified."
 }

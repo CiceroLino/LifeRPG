@@ -63,11 +63,12 @@ class _InventoryScreenState extends State<InventoryScreen> {
   }
 
   Future<void> _consume(InventoryItem item) async {
-    await context.read<InventoryProvider>().consumeItem(item.id!);
+    final provider = context.read<InventoryProvider>();
+    await provider.consumeItem(item.id!);
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('${item.name} usado.')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(provider.error ?? '${item.name} usado.')),
+    );
   }
 }
 

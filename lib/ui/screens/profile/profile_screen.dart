@@ -271,7 +271,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _pickAvatarFromGallery() async {
     try {
       final avatarPath = await pickAndStoreCustomAvatar();
-      if (avatarPath == null) return;
+      if (!mounted || avatarPath == null) return;
       setState(() {
         _avatarPath = avatarPath;
         _avatarSelectionInProgress = true;
@@ -293,7 +293,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       context,
       currentIconPath: _avatarPath,
     );
-    if (selectedIcon == null) return;
+    if (!mounted || selectedIcon == null) return;
 
     setState(() {
       _avatarPath = selectedIcon;

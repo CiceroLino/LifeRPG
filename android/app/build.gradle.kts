@@ -24,10 +24,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
-    }
-
     defaultConfig {
         // Keep the development identity; release identity must be chosen explicitly.
         applicationId = releaseApplicationId ?: "com.example.liferpg"
@@ -57,6 +53,12 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
 val validateReleaseCredentials = tasks.register("validateReleaseCredentials") {
     doLast {
         check(hasReleaseCredentials && !releaseApplicationId.isNullOrBlank()) {
@@ -76,4 +78,9 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    constraints {
+        implementation("com.google.guava:guava:33.7.2-android") {
+            because("media3 1.4.1 selects 33.0.0, affected by CVE-2026-102554")
+        }
+    }
 }
