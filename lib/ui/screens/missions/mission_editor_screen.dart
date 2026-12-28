@@ -1,4 +1,5 @@
 import '../../widgets/common/mission_warning.dart';
+
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:provider/provider.dart';
@@ -12,8 +13,6 @@ import '../../../data/models/mission.dart';
 import '../../../data/models/mission_reward_drop.dart';
 import '../../../data/models/reward.dart';
 import '../../../data/models/skill.dart';
-import '../../../data/repositories/mission_completion_history_repository.dart';
-import '../../../data/repositories/mission_reward_drop_repository.dart';
 import '../../../providers/mission_provider.dart';
 import '../../../providers/reward_provider.dart';
 import '../../../providers/skill_provider.dart';
@@ -52,10 +51,6 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
   List<MissionRewardDrop> _rewardDrops = [];
   // Until the stored drops are known, saving must not replace them.
   bool _dropsLoaded = false;
-  final MissionRewardDropRepository _dropRepository =
-      MissionRewardDropRepository();
-  final MissionCompletionHistoryRepository _historyRepository =
-      MissionCompletionHistoryRepository();
   List<RewardPointHistorySample> _historicalRewardSamples = const [];
 
   @override
@@ -395,7 +390,9 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
 
   Future<void> _loadRewardHistorySamples() async {
     try {
-      final events = await _historyRepository.getAll();
+      final events = await context
+          .read<MissionProvider>()
+          .loadCompletionHistory();
       if (!mounted) return;
       setState(() {
         _historicalRewardSamples = events
@@ -499,7 +496,9 @@ class _MissionEditorScreenState extends State<MissionEditorScreen> {
       return;
     }
     try {
-      final drops = await _dropRepository.getByMissionId(missionId);
+      final drops = await context.read<MissionProvider>().loadRewardDrops(
+        missionId,
+      );
       if (!mounted) return;
       setState(() {
         _rewardDrops = drops;

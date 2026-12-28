@@ -1,8 +1,12 @@
 import '../services/mission_save_service.dart';
 import '../data/database/data_operations.dart';
+
 import 'package:flutter/foundation.dart';
+
 import '../data/models/mission.dart';
+import '../data/models/mission_completion_event.dart';
 import '../data/models/mission_reward_drop.dart';
+import '../data/repositories/mission_completion_history_repository.dart';
 import '../data/repositories/mission_repository.dart';
 import '../data/repositories/mission_reward_drop_repository.dart';
 import '../services/mission_completion_service.dart';
@@ -20,6 +24,7 @@ enum MissionFilterMode { plan, all, next, overdue, today, tomorrow }
 
 class MissionProvider extends ChangeNotifier {
   final MissionRepository _missionRepo;
+  final MissionCompletionHistoryRepository _historyRepo;
   final MissionRewardDropRepository _dropRepo;
   final MissionCompletionService _completionService;
   final MissionReminderService _reminders;
@@ -28,10 +33,12 @@ class MissionProvider extends ChangeNotifier {
 
   MissionProvider({
     MissionRepository? repository,
+    MissionCompletionHistoryRepository? history,
     MissionRewardDropRepository? drops,
     MissionCompletionService? completionService,
     MissionReminderService? reminders,
   }) : _missionRepo = repository ?? MissionRepository(),
+       _historyRepo = history ?? MissionCompletionHistoryRepository(),
        _dropRepo = drops ?? MissionRewardDropRepository(),
        _completionService = completionService ?? MissionCompletionService(),
        _reminders = reminders ?? MissionReminderService.instance;
@@ -213,6 +220,12 @@ class MissionProvider extends ChangeNotifier {
   void setMissionsForTesting(List<Mission> missions) {
     _missions = missions;
   }
+
+  Future<List<MissionCompletionEvent>> loadCompletionHistory() =>
+      _historyRepo.getAll();
+
+  Future<List<MissionRewardDrop>> loadRewardDrops(int missionId) =>
+      _dropRepo.getByMissionId(missionId);
 
   Future<void> loadMissions() => DataOperations.instance.run(() async {
     _isLoading = true;

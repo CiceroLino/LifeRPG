@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liferpg/data/models/mission.dart';
+import 'package:liferpg/data/models/mission_completion_event.dart';
 import 'package:liferpg/data/models/mission_reward_drop.dart';
 import 'package:liferpg/providers/mission_provider.dart';
 import 'package:liferpg/providers/reward_provider.dart';
@@ -9,9 +12,10 @@ import 'package:liferpg/ui/screens/missions/mission_editor_screen.dart';
 import 'package:provider/provider.dart';
 
 class _Missions extends MissionProvider {
-  _Missions(this.items);
+  _Missions(this.items, {this.drops});
 
   final List<Mission> items;
+  final Future<List<MissionRewardDrop>>? drops;
   Mission? saved;
   List<MissionRewardDrop>? savedDrops;
 
@@ -19,6 +23,13 @@ class _Missions extends MissionProvider {
   List<Mission> get missions => items;
   @override
   Future<void> loadMissions() async {}
+  @override
+  Future<List<MissionCompletionEvent>> loadCompletionHistory() async =>
+      const [];
+  @override
+  Future<List<MissionRewardDrop>> loadRewardDrops(int missionId) async =>
+      drops ?? const <MissionRewardDrop>[];
+
   @override
   Future<void> updateMission(
     Mission mission, {
@@ -91,20 +102,23 @@ void main() {
     await tester.tap(find.text('Salvar'));
     await tester.pumpAndSettle();
     expect(provider.saved!.parentMissionId, 1);
+    expect(provider.savedDrops, isEmpty);
   });
 
-  testWidgets('saving keeps weekdays and drops that never loaded', (
+  testWidgets('saving while drops load preserves weekdays and stored drops', (
     tester,
   ) async {
-    final provider = _Missions(missions);
+    final pending = Completer<List<MissionRewardDrop>>();
+    final provider = _Missions(missions, drops: pending.future);
     await pump(tester, provider, child);
-    // The database never answers here, so the stored drops stay unknown.
     expect(find.text('Drops não carregados.'), findsOneWidget);
     await tester.tap(find.text('Salvar'));
     await tester.pumpAndSettle();
     expect(provider.saved!.recurrenceDays, [1, 3]);
     expect(provider.saved!.recurrenceInterval, 2);
     expect(provider.savedDrops, isNull);
+    pending.complete(const []);
+    await tester.pump();
   });
 
   testWidgets('pickers open for missions with past dates', (tester) async {

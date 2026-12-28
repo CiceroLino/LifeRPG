@@ -1,4 +1,5 @@
 import '../../widgets/common/mission_warning.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
@@ -13,7 +14,6 @@ import '../../../data/models/mission.dart';
 import '../../../data/models/mission_reward_drop.dart';
 import '../../../data/models/reward.dart';
 import '../../../data/models/skill.dart';
-import '../../../data/repositories/mission_completion_history_repository.dart';
 import '../../../providers/mission_provider.dart';
 import '../../../providers/reward_provider.dart';
 import '../../../providers/settings_provider.dart';
@@ -54,8 +54,6 @@ class _MissionFormScreenState extends State<MissionFormScreen> {
   String _iconAsset = missionIconOptions.first;
   bool _isCompleted = false;
   MissionLocationSelection? _location;
-  final MissionCompletionHistoryRepository _historyRepository =
-      MissionCompletionHistoryRepository();
   List<RewardPointHistorySample> _historicalRewardSamples = const [];
 
   @override
@@ -414,7 +412,9 @@ class _MissionFormScreenState extends State<MissionFormScreen> {
 
   Future<void> _loadRewardHistorySamples() async {
     try {
-      final events = await _historyRepository.getAll();
+      final events = await context
+          .read<MissionProvider>()
+          .loadCompletionHistory();
       if (!mounted) return;
       setState(() {
         _historicalRewardSamples = events
