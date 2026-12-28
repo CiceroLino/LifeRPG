@@ -38,12 +38,11 @@ class TavernProvider extends ChangeNotifier {
   final Random _random = Random();
 
   TavernProvider({
-    required TavernPlayback playback,
+    required this._playback,
     AudioTrackRepository? repo,
     LocalMediaImportService? mediaImporter,
   }) : _repo = repo ?? AudioTrackRepository(),
-       _mediaImporter = mediaImporter ?? createLocalMediaImportService(),
-       _playback = playback {
+       _mediaImporter = mediaImporter ?? createLocalMediaImportService() {
     _playingSubscription = _playback.playingStream.listen((isPlaying) {
       _isPlaying = isPlaying;
       _notify();
@@ -154,7 +153,9 @@ class TavernProvider extends ChangeNotifier {
     readOnly: false,
   );
 
-  Future<void> playTrack(AudioTrack track) =>
+  Future<void> playTrack(AudioTrack track) => _playTrack(track);
+
+  Future<void> _playTrack(AudioTrack track, {bool persistPrevious = true}) =>
       DataOperations.instance.run(() async {
         if (_isSameTrack(track)) {
           if (!_isPlaying) {
@@ -167,12 +168,13 @@ class TavernProvider extends ChangeNotifier {
           }
           return;
         }
+        track = _rewindIfFinished(track);
         final request = ++_loadRequest;
         final previousTrack = _activeTrack;
         final previousPosition = _position;
         final previousDuration = _duration;
         final previousIsPlaying = _isPlaying;
-        if (previousTrack != null) {
+        if (previousTrack != null && persistPrevious) {
           await _persistActiveProgress();
         }
         _activeTrack = track;
@@ -244,18 +246,23 @@ class TavernProvider extends ChangeNotifier {
           await _restartActiveTrack();
           return;
         }
+        if (fromCompletion) {
+          // A finished track must start over the next time it is played.
+          _position = Duration.zero;
+          await _persistActiveProgress();
+        }
         final nextTrack = _selectNextTrack(activeTrack, fromCompletion);
         if (nextTrack == null) {
           if (fromCompletion) {
-            await _persistActiveProgress();
             await _playback.pause();
+            await _playback.seek(Duration.zero);
           }
           return;
         }
         if (_isSameTrack(nextTrack)) {
           await _restartActiveTrack();
         } else {
-          await playTrack(nextTrack);
+          await _playTrack(nextTrack, persistPrevious: !fromCompletion);
         }
       }, readOnly: false);
 
@@ -338,6 +345,16 @@ class TavernProvider extends ChangeNotifier {
         _notify();
       }),
     );
+  }
+
+  /// Older versions stored the end position of finished tracks.
+  AudioTrack _rewindIfFinished(AudioTrack track) {
+    final duration = track.duration;
+    if (duration == null || duration <= Duration.zero) return track;
+    final remaining = duration - track.position;
+    return remaining < const Duration(seconds: 1)
+        ? track.copyWith(positionMs: 0)
+        : track;
   }
 
   Future<void> _restartActiveTrack() async {

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
 
 Future<String?> pickAndStoreCustomAvatar() async {
   final result = await FilePicker.platform.pickFiles(
@@ -21,8 +22,16 @@ Future<String?> pickAndStoreCustomAvatar() async {
     await customIconsDir.create(recursive: true);
   }
 
-  final fileName = path.basename(filePath);
-  final destPath = path.join(customIconsDir.path, fileName);
-  final destFile = await File(filePath).copy(destPath);
-  return destFile.path;
+  return storeCustomAvatar(File(filePath), customIconsDir);
+}
+
+/// Every import gets its own name. Reusing the original name would overwrite an
+/// avatar already in use and keep showing the old image from the image cache.
+Future<String> storeCustomAvatar(File source, Directory directory) async {
+  final extension = path.extension(source.path).toLowerCase();
+  final destination = path.join(
+    directory.path,
+    '${const Uuid().v4()}$extension',
+  );
+  return (await source.copy(destination)).path;
 }

@@ -177,9 +177,9 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
+      if (!mounted) return;
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
-        if (!mounted) return;
         GameSnackBar.show(
           context,
           title: 'Localização',
@@ -191,6 +191,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
       }
 
       final position = await Geolocator.getCurrentPosition();
+      if (!mounted) return;
       final point = LatLng(position.latitude, position.longitude);
       setState(() => _selected = point);
       _mapController.move(point, 16);

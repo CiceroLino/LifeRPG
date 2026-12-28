@@ -153,72 +153,19 @@ class _NotebooksScreenState extends State<NotebooksScreen> {
     BuildContext context, {
     Notebook? notebook,
   }) async {
-    final l10n = AppLocalizations.of(context);
-    final nameController = TextEditingController(text: notebook?.name ?? '');
-    final descriptionController = TextEditingController(
-      text: notebook?.description ?? '',
-    );
     final provider = context.read<NotebookProvider>();
-
-    final shouldSave =
-        await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            backgroundColor: AppTheme.surface,
-            title: Text(
-              notebook == null
-                  ? l10n.translate('new_notebook')
-                  : l10n.translate('edit_notebook'),
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  key: const Key('notebook-name-field'),
-                  controller: nameController,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    labelText: l10n.translate('notebook_name'),
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: descriptionController,
-                  decoration: InputDecoration(
-                    labelText: l10n.translate('description'),
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(l10n.translate('cancel')),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(l10n.translate('save')),
-              ),
-            ],
-          ),
-        ) ??
-        false;
-
-    final name = nameController.text.trim();
-    final description = descriptionController.text.trim();
-    nameController.dispose();
-    descriptionController.dispose();
-
-    if (!shouldSave || name.isEmpty) return;
+    final draft = await showDialog<({String name, String description})>(
+      context: context,
+      builder: (_) => _NotebookDialog(notebook: notebook),
+    );
+    if (draft == null) return;
     if (notebook == null) {
       await provider.addNotebook(
-        Notebook(name: name, description: description),
+        Notebook(name: draft.name, description: draft.description),
       );
     } else {
       await provider.updateNotebook(
-        notebook.copyWith(name: name, description: description),
+        notebook.copyWith(name: draft.name, description: draft.description),
       );
     }
   }
@@ -229,6 +176,87 @@ class _NotebooksScreenState extends State<NotebooksScreen> {
   ) async {
     await context.read<NotebookProvider>().addNotebook(
       Notebook(name: template.name, description: template.description),
+    );
+  }
+}
+
+class _NotebookDialog extends StatefulWidget {
+  const _NotebookDialog({this.notebook});
+
+  final Notebook? notebook;
+
+  @override
+  State<_NotebookDialog> createState() => _NotebookDialogState();
+}
+
+class _NotebookDialogState extends State<_NotebookDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final _name = TextEditingController(text: widget.notebook?.name ?? '');
+  late final _description = TextEditingController(
+    text: widget.notebook?.description ?? '',
+  );
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    // An invalid name keeps the dialog open, so the typed text is not lost.
+    if (!_formKey.currentState!.validate()) return;
+    Navigator.pop(context, (
+      name: _name.text.trim(),
+      description: _description.text.trim(),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      backgroundColor: AppTheme.surface,
+      title: Text(
+        l10n.translate(
+          widget.notebook == null ? 'new_notebook' : 'edit_notebook',
+        ),
+      ),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              key: const Key('notebook-name-field'),
+              controller: _name,
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: l10n.translate('notebook_name'),
+                border: const OutlineInputBorder(),
+              ),
+              validator: (value) => (value ?? '').trim().isEmpty
+                  ? l10n.translate('name_required')
+                  : null,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _description,
+              decoration: InputDecoration(
+                labelText: l10n.translate('description'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l10n.translate('cancel')),
+        ),
+        TextButton(onPressed: _save, child: Text(l10n.translate('save'))),
+      ],
     );
   }
 }

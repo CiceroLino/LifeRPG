@@ -1,26 +1,36 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../data/models/mission.dart';
 import '../../../data/models/mission_completion_event.dart';
 import '../../../data/repositories/mission_completion_history_repository.dart';
+import '../../../providers/mission_provider.dart';
 
 const int _maxSessionsInLog = 20;
 
 class StatisticsScreen extends StatefulWidget {
-  const StatisticsScreen({super.key});
+  const StatisticsScreen({super.key, this.historyRepository});
+
+  final MissionCompletionHistoryRepository? historyRepository;
 
   @override
   State<StatisticsScreen> createState() => _StatisticsScreenState();
 }
 
 class _StatisticsScreenState extends State<StatisticsScreen> {
-  final MissionCompletionHistoryRepository _historyRepository =
-      MissionCompletionHistoryRepository();
+  late final MissionCompletionHistoryRepository _historyRepository =
+      widget.historyRepository ?? MissionCompletionHistoryRepository();
   late Future<_StatisticsData> _statsFuture;
+  List<Mission>? _missions;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The provider replaces its list after every completion, cleanup or restore.
+    final missions = context.watch<MissionProvider>().missions;
+    if (identical(missions, _missions)) return;
+    _missions = missions;
     _statsFuture = _loadStats();
   }
 
@@ -29,7 +39,8 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
     return FutureBuilder<_StatisticsData>(
       future: _statsFuture,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
         final data = snapshot.data ?? const _StatisticsData();
@@ -138,21 +149,21 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
         history.take(_maxSessionsInLog).toList(growable: false);
 
     final now = DateTime.now();
-    final start = DateTime(
-      now.year,
-      now.month,
-      now.day,
-    ).subtract(const Duration(days: 6));
-    final days = List.generate(7, (index) {
-      final date = start.add(Duration(days: index));
-      return _DailyStats(date: date);
-    });
+    final days = List.generate(
+      7,
+      (index) => _DailyStats(
+        date: DateTime(now.year, now.month, now.day - 6 + index),
+      ),
+    );
+    // UTC days always last 24 hours, so DST changes cannot shift the index.
+    final start = DateTime.utc(now.year, now.month, now.day - 6);
 
     for (final event in history) {
-      final eventDay = DateTime(
-        event.completedAt.year,
-        event.completedAt.month,
-        event.completedAt.day,
+      final completedAt = event.completedAt.toLocal();
+      final eventDay = DateTime.utc(
+        completedAt.year,
+        completedAt.month,
+        completedAt.day,
       );
       final index = eventDay.difference(start).inDays;
       if (index < 0 || index >= days.length) continue;

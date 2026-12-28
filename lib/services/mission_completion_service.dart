@@ -362,10 +362,15 @@ class MissionCompletionService {
     final nextDueDate = _nextDueDate(mission, now);
     final oldDue = mission.dueDate;
     final oldReminder = mission.reminderAt;
-    final nextReminder =
-        oldDue != null && oldReminder != null && nextDueDate != null
-        ? nextDueDate.add(oldReminder.difference(oldDue))
-        : oldReminder;
+    final DateTime? nextReminder;
+    if (oldReminder == null || mission.recurrenceType == 'continuous') {
+      nextReminder = oldReminder;
+    } else if (oldDue != null && nextDueDate != null) {
+      nextReminder = nextDueDate.add(oldReminder.difference(oldDue));
+    } else {
+      // Without a due date the reminder follows the recurrence on its own.
+      nextReminder = _nextOccurrence(mission, oldReminder, now);
+    }
     await db.update(
       'missions',
       {
@@ -415,7 +420,10 @@ class MissionCompletionService {
 
   DateTime? _nextDueDate(Mission mission, DateTime now) {
     if (mission.recurrenceType == 'continuous') return mission.dueDate;
-    final reference = mission.dueDate ?? now;
+    return _nextOccurrence(mission, mission.dueDate ?? now, now);
+  }
+
+  DateTime _nextOccurrence(Mission mission, DateTime reference, DateTime now) {
     final alignedNow = reference.isUtc ? now.toUtc() : now.toLocal();
     final interval = max(1, mission.recurrenceInterval ?? 1);
     final type = mission.recurrenceType;

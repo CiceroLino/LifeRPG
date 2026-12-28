@@ -143,19 +143,11 @@ class SettingsProvider extends ChangeNotifier {
         notifyListeners();
       }, readOnly: false);
 
-  Future<bool> exportData() => DataOperations.instance.run(() async {
-    try {
-      final success = await _backupService.createBackupFile();
-      if (!success) {
-        debugPrint('Falha ao criar arquivo de backup');
-        return false;
-      }
-      return true;
-    } catch (e) {
-      debugPrint('Erro ao exportar dados: $e');
-      return false;
-    }
-  }, readOnly: false);
+  /// Returns false when the user cancels and throws when the export fails.
+  Future<bool> exportData() => DataOperations.instance.run(
+    _backupService.createBackupFile,
+    readOnly: false,
+  );
 
   Future<BackupRestoreResult> restoreBackup() =>
       DataOperations.instance.run(_backupService.restoreBackupFile);

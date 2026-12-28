@@ -121,9 +121,15 @@ class MissionReminderService {
     }
   }
 
+  /// Never throws: the mission change it follows is already committed.
   Future<void> cancelForMission(int id) => _run(() async {
-    await initialize();
-    if (_available) await _backend.cancel(id);
+    try {
+      await initialize();
+      if (_available) await _backend.cancel(id);
+    } catch (error) {
+      lastWarning = 'Could not update scheduled reminders.';
+      debugPrint('Reminder cancellation failed: $error');
+    }
   });
 
   Future<void> cancelAll() => _run(() async {

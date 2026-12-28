@@ -107,8 +107,9 @@ class MissionProvider extends ChangeNotifier {
   Iterable<Mission> _applyFilterMode(Iterable<Mission> items) {
     final now = DateTime.now();
     final todayStart = DateTime(now.year, now.month, now.day);
-    final tomorrowStart = todayStart.add(const Duration(days: 1));
-    final dayAfterTomorrowStart = tomorrowStart.add(const Duration(days: 1));
+    // Calendar arithmetic: a day can last 23 or 25 hours around DST changes.
+    final tomorrowStart = DateTime(now.year, now.month, now.day + 1);
+    final dayAfterTomorrowStart = DateTime(now.year, now.month, now.day + 2);
 
     switch (_filterMode) {
       case MissionFilterMode.plan:
@@ -254,6 +255,8 @@ class MissionProvider extends ChangeNotifier {
   }, readOnly: false);
 
   Future<void> completeMission(int id) => DataOperations.instance.run(() async {
+    _error = null;
+    _lastCompletionResult = null;
     try {
       _lastCompletionResult = await _completionService.completeMission(id);
       final mission = _lastCompletionResult?.mission;
@@ -275,6 +278,8 @@ class MissionProvider extends ChangeNotifier {
 
   Future<void> updateMissionStatus(int id, String status) =>
       DataOperations.instance.run(() async {
+        _error = null;
+        _lastCompletionResult = null;
         try {
           final mission = await _missionRepo.getWithSkills(id);
           if (mission.status == status) {
@@ -335,12 +340,7 @@ class MissionProvider extends ChangeNotifier {
   Future<void> clearCompletedMissions() =>
       DataOperations.instance.run(() async {
         try {
-          final completed = await _missionRepo.getByStatus('completed');
-          for (final mission in completed) {
-            if (mission.id != null) {
-              await _missionRepo.delete(mission.id!);
-            }
-          }
+          await _missionRepo.deleteCompleted();
           _warning = _reminders.lastWarning;
           await loadMissions();
         } catch (e) {

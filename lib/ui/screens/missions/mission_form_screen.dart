@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../../../core/constants/default_content_templates.dart';
+import '../../../core/utils/date_bounds.dart';
 import '../../../core/utils/reward_point_advisor.dart';
 import '../../../core/utils/xp_calculator.dart';
 import '../../../core/theme/app_theme.dart';
@@ -438,9 +439,8 @@ class _MissionFormScreenState extends State<MissionFormScreen> {
       firstDate: now,
       lastDate: DateTime(now.year + 5),
     );
-    if (picked != null) {
-      setState(() => _dueDate = picked);
-    }
+    if (!mounted || picked == null) return;
+    setState(() => _dueDate = picked);
   }
 
   Future<void> _pickReward() async {
@@ -449,9 +449,8 @@ class _MissionFormScreenState extends State<MissionFormScreen> {
       builder: (context) => RewardPickerDialog(initialValue: _rewardPoints),
     );
 
-    if (result != null) {
-      setState(() => _rewardPoints = result);
-    }
+    if (!mounted || result == null) return;
+    setState(() => _rewardPoints = result);
   }
 
   Future<void> _createSkillInline() async {
@@ -587,7 +586,7 @@ class _MissionFormScreenState extends State<MissionFormScreen> {
       context: context,
       builder: (context) => _RewardDropDialog(rewards: rewards),
     );
-    if (result == null) return;
+    if (!mounted || result == null) return;
     setState(() => _rewardDrops.add(result));
   }
 
@@ -598,11 +597,13 @@ class _MissionFormScreenState extends State<MissionFormScreen> {
   }
 
   Future<void> _pickReminder() async {
+    final now = DateTime.now();
+    final lastDate = now.add(const Duration(days: 365 * 5));
     final date = await showDatePicker(
       context: context,
-      initialDate: _reminderAt ?? _dueDate ?? DateTime.now(),
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 365 * 5)),
+      initialDate: clampDate(_reminderAt ?? _dueDate ?? now, now, lastDate),
+      firstDate: now,
+      lastDate: lastDate,
     );
     if (!mounted || date == null) return;
     final time = await showTimePicker(

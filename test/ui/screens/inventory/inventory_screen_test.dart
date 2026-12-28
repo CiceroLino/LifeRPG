@@ -46,4 +46,29 @@ void main() {
     expect(find.text('Free hour'), findsNothing);
     expect(find.text('Nenhum item no inventário.'), findsOneWidget);
   });
+
+  testWidgets('a failed use is reported as an error', (tester) async {
+    await tester.pumpWidget(
+      ChangeNotifierProvider<InventoryProvider>.value(
+        value: _FailingInventoryProvider(),
+        child: const MaterialApp(home: Scaffold(body: InventoryScreen())),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Usar'));
+    await tester.pump();
+
+    expect(find.text('Disk unavailable'), findsOneWidget);
+    expect(find.text('Free hour usado.'), findsNothing);
+  });
+}
+
+class _FailingInventoryProvider extends FakeInventoryProvider {
+  String? _failure;
+
+  @override
+  String? get error => _failure;
+
+  @override
+  Future<void> consumeItem(int id) async => _failure = 'Disk unavailable';
 }

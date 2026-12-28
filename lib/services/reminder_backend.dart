@@ -16,9 +16,7 @@ abstract class ReminderBackend {
 }
 
 class PlatformReminderBackend implements ReminderBackend {
-  PlatformReminderBackend({
-    Future<bool?> Function(InitializationSettings)? initializePlugin,
-  }) : _initializePlugin = initializePlugin;
+  PlatformReminderBackend({this._initializePlugin});
   final Future<bool?> Function(InitializationSettings)? _initializePlugin;
   final _plugin = FlutterLocalNotificationsPlugin();
 

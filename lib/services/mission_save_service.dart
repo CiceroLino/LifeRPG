@@ -1,3 +1,5 @@
+import 'package:sqflite/sqflite.dart';
+
 import '../data/database/database_helper.dart';
 import '../data/database/data_operations.dart';
 import '../data/models/mission.dart';
@@ -22,6 +24,7 @@ class MissionSaveService {
         id = await missions.insert(mission, executor: txn);
       } else {
         id = mission.id!;
+        await _rejectCycle(txn, id, mission.parentMissionId);
         if (await missions.update(mission, executor: txn) != 1) {
           throw StateError('Mission is unavailable.');
         }
@@ -33,4 +36,26 @@ class MissionSaveService {
       return id;
     });
   });
+
+  Future<void> _rejectCycle(
+    DatabaseExecutor txn,
+    int missionId,
+    int? parentId,
+  ) async {
+    final visited = <int>{};
+    var current = parentId;
+    while (current != null && visited.add(current)) {
+      if (current == missionId) {
+        throw StateError('A mission cannot be moved under its own subtasks.');
+      }
+      final rows = await txn.query(
+        'missions',
+        columns: ['parent_mission_id'],
+        where: 'id = ?',
+        whereArgs: [current],
+        limit: 1,
+      );
+      current = rows.isEmpty ? null : rows.first['parent_mission_id'] as int?;
+    }
+  }
 }

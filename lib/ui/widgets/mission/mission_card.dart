@@ -242,8 +242,9 @@ class MissionCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          if (isExpanded)
-                            Flexible(
+                          if (isExpanded) ...[
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 96),
                               child: Text(
                                 statusLabel(),
                                 maxLines: 1,
@@ -255,7 +256,8 @@ class MissionCard extends StatelessWidget {
                                 ),
                               ),
                             ),
-                          if (!isExpanded) const Spacer(),
+                            const SizedBox(width: 8),
+                          ],
                           // Título
                           Expanded(
                             child: Text(

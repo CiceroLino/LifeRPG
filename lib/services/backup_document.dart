@@ -85,6 +85,11 @@ class BackupDocument {
         }
       }
     }
+    for (final mission in tables['missions']!) {
+      // Older versions saved 0 or less; completion always treated it as 1.
+      final interval = mission['recurrence_interval'];
+      if (interval is int && interval < 1) mission['recurrence_interval'] = 1;
+    }
     _validateRow('player', player);
     if (player['id'] != 1) {
       throw const FormatException('Backup requires player id 1.');

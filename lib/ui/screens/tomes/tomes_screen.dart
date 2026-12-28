@@ -157,128 +157,145 @@ class _TomesScreenState extends State<TomesScreen> {
     );
   }
 
-  Future<void> _showTomeDialog(BuildContext context, {Tome? tome}) async {
-    final l10n = AppLocalizations.of(context);
-    final titleController = TextEditingController(text: tome?.title ?? '');
-    final authorController = TextEditingController(text: tome?.author ?? '');
-    final descriptionController = TextEditingController(
-      text: tome?.description ?? '',
-    );
-    final currentPageController = TextEditingController(
-      text: tome?.currentPage == null ? '' : tome!.currentPage.toString(),
-    );
-    final totalPagesController = TextEditingController(
-      text: tome?.totalPages?.toString() ?? '',
-    );
+  Future<void> _showTomeDialog(
+    BuildContext context, {
+    required Tome tome,
+  }) async {
     final provider = context.read<TomeProvider>();
-
-    final shouldSave =
-        await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            backgroundColor: AppTheme.surface,
-            title: Text(l10n.translate('edit_tome')),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    key: const Key('tome-title-field'),
-                    controller: titleController,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      labelText: l10n.translate('tome_title'),
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: authorController,
-                    decoration: InputDecoration(
-                      labelText: l10n.translate('tome_author'),
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: descriptionController,
-                    minLines: 2,
-                    maxLines: 4,
-                    decoration: InputDecoration(
-                      labelText: l10n.translate('description'),
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: currentPageController,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: l10n.translate('current_page'),
-                            border: const OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: totalPagesController,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: l10n.translate('total_pages'),
-                            border: const OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(l10n.translate('cancel')),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(l10n.translate('save')),
-              ),
-            ],
-          ),
-        ) ??
-        false;
-
-    final title = titleController.text.trim();
-    final author = authorController.text.trim();
-    final description = descriptionController.text.trim();
-    final currentPage = int.tryParse(currentPageController.text.trim()) ?? 0;
-    final totalPages = int.tryParse(totalPagesController.text.trim());
-    titleController.dispose();
-    authorController.dispose();
-    descriptionController.dispose();
-    currentPageController.dispose();
-    totalPagesController.dispose();
-
-    if (!shouldSave || tome == null || title.isEmpty) return;
-    await provider.updateTome(
-      tome.copyWith(
-        title: title,
-        author: author,
-        description: description,
-        currentPage: currentPage < 0 ? 0 : currentPage,
-        totalPages: totalPages != null && totalPages > 0 ? totalPages : null,
-        clearTotalPages: totalPages == null || totalPages <= 0,
-      ),
+    final updated = await showDialog<Tome>(
+      context: context,
+      builder: (_) => _TomeDialog(tome: tome),
     );
+    if (updated != null) await provider.updateTome(updated);
   }
 
   void _showMessage(BuildContext context, String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
+  }
+}
+
+class _TomeDialog extends StatefulWidget {
+  const _TomeDialog({required this.tome});
+
+  final Tome tome;
+
+  @override
+  State<_TomeDialog> createState() => _TomeDialogState();
+}
+
+class _TomeDialogState extends State<_TomeDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final _title = TextEditingController(text: widget.tome.title);
+  late final _author = TextEditingController(text: widget.tome.author);
+  late final _description = TextEditingController(
+    text: widget.tome.description,
+  );
+  late final _currentPage = TextEditingController(
+    text: widget.tome.currentPage.toString(),
+  );
+  late final _totalPages = TextEditingController(
+    text: widget.tome.totalPages?.toString() ?? '',
+  );
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _author.dispose();
+    _description.dispose();
+    _currentPage.dispose();
+    _totalPages.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    // An invalid title keeps the dialog open, so the typed text is not lost.
+    if (!_formKey.currentState!.validate()) return;
+    final currentPage = int.tryParse(_currentPage.text.trim()) ?? 0;
+    final totalPages = int.tryParse(_totalPages.text.trim());
+    final hasTotal = totalPages != null && totalPages > 0;
+    Navigator.pop(
+      context,
+      widget.tome.copyWith(
+        title: _title.text.trim(),
+        author: _author.text.trim(),
+        description: _description.text.trim(),
+        currentPage: currentPage < 0 ? 0 : currentPage,
+        totalPages: hasTotal ? totalPages : null,
+        clearTotalPages: !hasTotal,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    InputDecoration decoration(String key) => InputDecoration(
+      labelText: l10n.translate(key),
+      border: const OutlineInputBorder(),
+    );
+    return AlertDialog(
+      backgroundColor: AppTheme.surface,
+      title: Text(l10n.translate('edit_tome')),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                key: const Key('tome-title-field'),
+                controller: _title,
+                autofocus: true,
+                decoration: decoration('tome_title'),
+                validator: (value) => (value ?? '').trim().isEmpty
+                    ? l10n.translate('title_required')
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _author,
+                decoration: decoration('tome_author'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _description,
+                minLines: 2,
+                maxLines: 4,
+                decoration: decoration('description'),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _currentPage,
+                      keyboardType: TextInputType.number,
+                      decoration: decoration('current_page'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _totalPages,
+                      keyboardType: TextInputType.number,
+                      decoration: decoration('total_pages'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l10n.translate('cancel')),
+        ),
+        TextButton(onPressed: _save, child: Text(l10n.translate('save'))),
+      ],
     );
   }
 }

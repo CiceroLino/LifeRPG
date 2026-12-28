@@ -1,5 +1,5 @@
 import unittest
-from security_audit import pub_queries, maven_queries
+from security_audit import build_queries, maven_queries, pub_queries
 
 
 class DependencyInventoryTest(unittest.TestCase):
@@ -29,6 +29,26 @@ sdks:
         self.assertEqual(maven_queries(report), [{
             'package': {'name': 'org.example:core', 'ecosystem': 'Maven'}, 'version': '1.2',
         }])
+
+    def test_build_plugins_use_the_coordinates_known_to_osv(self):
+        settings = '''plugins {
+    id("dev.flutter.flutter-plugin-loader") version "1.0.0"
+    id("com.android.application") version "8.11.1" apply false
+    id("org.jetbrains.kotlin.android") version "2.4.20" apply false
+}'''
+        app = 'dependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }'
+        self.assertEqual(
+            [(q['package']['name'], q['version']) for q in build_queries(settings, app)],
+            [('com.android.tools.build:gradle', '8.11.1'),
+             ('com.android.tools:desugar_jdk_libs', '2.1.4'),
+             ('org.jetbrains.kotlin:kotlin-gradle-plugin', '2.4.20')])
+
+    def test_unknown_or_missing_build_plugins_cannot_pass_scan(self):
+        known = 'id("com.android.application") version "8.11.1"\n'
+        kotlin = 'id("org.jetbrains.kotlin.android") version "2.4.20"\n'
+        for settings in ['', known, known + kotlin + 'id("org.example.new") version "1.0"']:
+            with self.subTest(settings=settings), self.assertRaises(ValueError):
+                build_queries(settings, '')
 
 
 if __name__ == '__main__':

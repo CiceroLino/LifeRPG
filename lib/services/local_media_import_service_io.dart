@@ -13,7 +13,7 @@ LocalMediaImportService createLocalMediaImportService({String? basePath}) {
 }
 
 class IoLocalMediaImportService implements LocalMediaImportService {
-  IoLocalMediaImportService({String? basePath}) : _basePath = basePath;
+  IoLocalMediaImportService({this._basePath});
 
   final String? _basePath;
 
@@ -115,11 +115,13 @@ class IoLocalMediaImportService implements LocalMediaImportService {
     var size = 0;
 
     try {
-      await for (final chunk in stream) {
-        size += chunk.length;
-        sink.add(chunk);
-      }
-      await sink.flush();
+      // addStream applies backpressure, so large files are not held in memory.
+      await sink.addStream(
+        stream.map((chunk) {
+          size += chunk.length;
+          return chunk;
+        }),
+      );
       await sink.close();
       await pending.rename(target.path);
     } catch (_) {

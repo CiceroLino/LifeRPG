@@ -17,11 +17,12 @@ Widget buildAvatarImage(
 
   if (_isLocalFilePath(avatarPath)) {
     try {
-      final filePath = avatarPath.replaceFirst('file://', '');
-      final file = File(filePath);
+      final file = avatarPath.startsWith('file://')
+          ? File(Uri.parse(avatarPath).toFilePath())
+          : File(avatarPath);
       if (!file.existsSync()) return placeholderBuilder();
 
-      if (filePath.toLowerCase().endsWith('.svg')) {
+      if (file.path.toLowerCase().endsWith('.svg')) {
         return SvgPicture.string(
           file.readAsStringSync(),
           fit: fit,
@@ -60,7 +61,8 @@ Widget buildAvatarImage(
 }
 
 bool _isLocalFilePath(String avatarPath) {
-  return avatarPath.startsWith('/') || avatarPath.startsWith('file://');
+  // isAbsolute also recognises Windows drive paths.
+  return avatarPath.startsWith('file://') || File(avatarPath).isAbsolute;
 }
 
 bool _isDataUri(String avatarPath) => avatarPath.startsWith('data:image/');

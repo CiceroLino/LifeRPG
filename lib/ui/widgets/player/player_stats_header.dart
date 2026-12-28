@@ -16,6 +16,7 @@ class PlayerStatsHeader extends StatelessWidget {
   final ValueChanged<int>? onManualEnergyChanged;
   final VoidCallback? onProfileTap;
   final bool showTabs;
+  final int initialTabIndex;
   final bool showXpBar;
 
   const PlayerStatsHeader({
@@ -26,6 +27,7 @@ class PlayerStatsHeader extends StatelessWidget {
     this.onManualEnergyChanged,
     this.onProfileTap,
     this.showTabs = false,
+    this.initialTabIndex = 0,
     this.showXpBar = true,
   });
 
@@ -294,7 +296,11 @@ class PlayerStatsHeader extends StatelessWidget {
 
     // Se showTabs é true, precisa do DefaultTabController
     if (showTabs) {
-      return DefaultTabController(length: 6, child: content);
+      return DefaultTabController(
+        length: 6,
+        initialIndex: initialTabIndex,
+        child: content,
+      );
     }
 
     return content;
@@ -332,7 +338,9 @@ class PlayerStatsHeader extends StatelessWidget {
   Widget _buildAvatarPlaceholder() {
     return Center(
       child: Text(
-        player.name.isNotEmpty ? player.name[0].toUpperCase() : 'P',
+        player.name.isNotEmpty
+            ? player.name.characters.first.toUpperCase()
+            : 'P',
         style: const TextStyle(
           fontSize: 24,
           fontWeight: FontWeight.bold,

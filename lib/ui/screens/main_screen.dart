@@ -72,6 +72,19 @@ class _MainScreenState extends State<MainScreen> {
     super.dispose();
   }
 
+  static const _missionTabFilters = [
+    MissionFilterMode.plan,
+    MissionFilterMode.all,
+    MissionFilterMode.next,
+    MissionFilterMode.overdue,
+    MissionFilterMode.today,
+    MissionFilterMode.tomorrow,
+  ];
+
+  // Screens are built on the first visit: the map requests tiles centred on
+  // mission locations, which must not happen before the user opens it.
+  final Set<int> _visitedPages = {0};
+
   final _pages = const [
     MissionsListScreen(),
     NotebooksScreen(),
@@ -113,6 +126,7 @@ class _MainScreenState extends State<MainScreen> {
   );
 
   Widget _buildScaffold(BuildContext context) {
+    _visitedPages.add(_currentIndex);
     return Consumer<MissionProvider>(
       builder: (context, missionProvider, _) {
         return Scaffold(
@@ -180,12 +194,23 @@ class _MainScreenState extends State<MainScreen> {
                                 _setManualEnergy(value),
                             onProfileTap: _goToProfile,
                             showTabs: _currentIndex == 0,
+                            initialTabIndex: _missionTabFilters.indexOf(
+                              missionProvider.filterMode,
+                            ),
                             onTabChanged: _setMissionTabFilter,
                           )
                         : const SizedBox.shrink(),
                   ),
                   Expanded(
-                    child: IndexedStack(index: _currentIndex, children: _pages),
+                    child: IndexedStack(
+                      index: _currentIndex,
+                      children: [
+                        for (var index = 0; index < _pages.length; index++)
+                          _visitedPages.contains(index)
+                              ? _pages[index]
+                              : const SizedBox.shrink(),
+                      ],
+                    ),
                   ),
                 ],
               );
@@ -242,16 +267,8 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   void _setMissionTabFilter(int index) {
-    const filters = [
-      MissionFilterMode.plan,
-      MissionFilterMode.all,
-      MissionFilterMode.next,
-      MissionFilterMode.overdue,
-      MissionFilterMode.today,
-      MissionFilterMode.tomorrow,
-    ];
-    if (index < 0 || index >= filters.length) return;
-    context.read<MissionProvider>().setFilterMode(filters[index]);
+    if (index < 0 || index >= _missionTabFilters.length) return;
+    context.read<MissionProvider>().setFilterMode(_missionTabFilters[index]);
   }
 
   void _goToProfile() {
@@ -354,6 +371,16 @@ class _MainScreenState extends State<MainScreen> {
         message: l10n.translate('backup_created'),
         type: GameSnackBarType.success,
       );
+    } catch (error) {
+      debugPrint('Backup export failed: $error');
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      GameSnackBar.show(
+        context,
+        title: l10n.translate('export_backup'),
+        message: l10n.translate('action_failed'),
+        type: GameSnackBarType.error,
+      );
     } finally {
       if (mounted) {
         setState(() {
@@ -367,8 +394,17 @@ class _MainScreenState extends State<MainScreen> {
     final shouldClear = await _confirmClearHistory();
     if (!mounted || shouldClear != true) return;
 
-    await context.read<MissionProvider>().clearCompletedMissions();
+    final provider = context.read<MissionProvider>();
+    await provider.clearCompletedMissions();
     if (!mounted) return;
+    if (provider.error != null) {
+      GameSnackBar.show(
+        context,
+        message: AppLocalizations.of(context).translate('action_failed'),
+        type: GameSnackBarType.error,
+      );
+      return;
+    }
     GameSnackBar.show(
       context,
       title: AppLocalizations.of(context).translate('history'),

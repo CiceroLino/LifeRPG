@@ -69,4 +69,61 @@ void main() {
     expect(provider.remainingSeconds, 60);
     provider.dispose();
   });
+
+  testWidgets('time spent suspended counts towards the session', (
+    tester,
+  ) async {
+    var now = DateTime(2026, 1, 1, 9);
+    final provider = PomodoroProvider(
+      service: _ImmediateFocusService(),
+      clock: () => now,
+    );
+    provider.setPlannedMinutes(25);
+    provider.start();
+
+    // Only one tick arrives after ten minutes in the background.
+    now = now.add(const Duration(minutes: 10));
+    await tester.pump(const Duration(seconds: 1));
+    expect(provider.remainingSeconds, 15 * 60);
+
+    now = now.add(const Duration(minutes: 5));
+    provider.pause();
+    expect(provider.remainingSeconds, 10 * 60);
+
+    // Paused time does not count.
+    now = now.add(const Duration(hours: 1));
+    provider.start();
+    now = now.add(const Duration(minutes: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(provider.remainingSeconds, 9 * 60);
+
+    now = now.add(const Duration(minutes: 9));
+    final result = await provider.completeNow();
+    expect(result!.xpGranted, 25);
+    provider.dispose();
+  });
+
+  testWidgets('moving the wall clock back does not stall the timer', (
+    tester,
+  ) async {
+    var now = DateTime(2026, 1, 1, 9);
+    final provider = PomodoroProvider(
+      service: _ImmediateFocusService(),
+      clock: () => now,
+    );
+    provider.start();
+    now = now.subtract(const Duration(hours: 1));
+    await tester.pump(const Duration(seconds: 5));
+    expect(provider.remainingSeconds, 25 * 60 - 5);
+    provider.dispose();
+  });
+
+  testWidgets('the plan cannot change while the timer runs', (tester) async {
+    final provider = PomodoroProvider(service: _ImmediateFocusService());
+    provider.setPlannedMinutes(25);
+    provider.start();
+    provider.setPlannedMinutes(240);
+    expect(provider.plannedMinutes, 25);
+    provider.dispose();
+  });
 }

@@ -176,8 +176,7 @@ class _CircularKnobState extends State<_CircularKnob> {
       },
       onTapDown: (details) {
         final RenderBox box = context.findRenderObject() as RenderBox;
-        final localPosition = box.globalToLocal(details.localPosition);
-        _updateAngle(localPosition, box.size);
+        _updateAngle(details.localPosition, box.size);
       },
       child: CustomPaint(
         size: const Size(280, 280),

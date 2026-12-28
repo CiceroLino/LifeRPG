@@ -30,13 +30,17 @@ Quando uma correção estiver disponível, o reporte público deve descrever imp
 
 ## Dependency verification
 
-`python3 tool/security_audit.py` queries OSV for every resolved hosted Pub package and the Gradle wrapper. After resolving the Android graph, pass `--gradle-report build/security/android-dependencies.txt` to include Maven. Network errors and incomplete inventories fail the gate. CI pins Flutter 3.44.2 and action revisions, runs isolated tests, builds the declared platforms and executes the Web startup smoke.
+`python3 tool/security_audit.py` queries OSV for every resolved hosted Pub package, the Gradle wrapper and the Android build plugins. After resolving the Android graph, pass `--gradle-report build/security/android-dependencies.txt` to include Maven. Network errors, unmapped build plugins and incomplete inventories fail the gate. CI pins Flutter 3.47.9 and action revisions, runs isolated tests, builds the declared platforms and executes the Web startup smoke.
 
-Gradle 8.14.6 is pinned with the official distribution SHA-256 and replaces the version affected by CVE-2026-22865/CVE-2026-22816 and the October daemon/TLS advisories. See the upstream [release notes](https://docs.gradle.org/8.14.6/release-notes.html).
+OSV does not cover the SDK itself, the native libraries or the Web assets. Review these by hand:
 
-Native inventory: `docs/security/native-components.json`. SQLite Dart 3.5.2 provides SQLite 3.53.4; Web uses the matching release asset, with a rebuilt sqflite worker. The generator's default still fetches an older WASM, so updating only its worker is insufficient. Compare the recorded hashes and run the Web smoke whenever changing either file.
+- **Flutter/Dart SDK.** Flutter 3.47.9 ships Dart 3.13.7, which fixes [GHSA-frr6-h895-5pxp](https://github.com/dart-lang/sdk/security/advisories/GHSA-frr6-h895-5pxp) (TLS interception through compromised intermediate certificates). `pubspec.yaml` refuses older SDKs, because an app built with one stays exposed.
+- **Gradle 8.14.9** is pinned with the official distribution SHA-256. See the upstream [release notes](https://docs.gradle.org/8.14.9/release-notes.html).
+- **Kotlin Gradle plugin 2.4.20** fixes CVE-2026-53914. **Guava 33.7.2-android** is a constraint in `android/app/build.gradle.kts`, because media3 still asks for a version affected by CVE-2026-102554. Remove it when media3 catches up.
+- **SQLite.** The `sqlite3` package 3.9.4 provides SQLite 3.55.0; Web uses the matching release asset with a rebuilt sqflite worker. The generator's default still fetches an older WASM, so updating only its worker is insufficient. Compare the recorded hashes and run the Web smoke whenever changing either file. Android and iOS use the SQLite of the operating system.
+- **PDFium** is revision `chromium/8125`, downloaded by the upstream package with a pinned SHA-256. PDFium CVEs fixed after that revision have no packaged fix yet; they are listed in the native inventory. Until a newer package exists, open only PDFs from sources you trust.
 
-PDFium remains revision `chromium/7811` through the compatible upstream packages. Pub scanning does not determine its CVE reachability or validate the downloaded native binary. Review upstream fixes, build flags and artifact hashes before claiming a clean native security audit. Likewise, mobile system SQLite/media frameworks require platform-specific inventory. Local validation on Linux cannot establish macOS/iOS/Windows runtime behavior or release signing.
+Native inventory: `docs/security/native-components.json`. Local validation on Linux cannot establish macOS/iOS/Windows runtime behavior or release signing.
 
 ## Scope details
 
